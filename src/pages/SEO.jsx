@@ -8,8 +8,8 @@ import {
 } from '../seo/schemas';
 
 const SEO = ({
-  title = 'Uploadio — Simple & Free AI Photo Studio',
-  description = 'Make official passport photos, remove backgrounds, edit, resize, compress, and convert images 100% privately in your browser.',
+  title = 'Uploadio | Free AI Passport Photo Maker & Image Tools',
+  description = 'Create official passport photos, remove backgrounds, edit, resize, and compress images under 50 KB in seconds — 100% free in your browser.',
   image = DEFAULT_OG_IMAGE,
   url = SITE_URL,
   type = 'website',

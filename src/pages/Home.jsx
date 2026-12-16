@@ -181,8 +181,8 @@ const Home = () => {
   return (
     <>
       <SEO
-        title="Uploadio — Simple & Free AI Photo Studio"
-        description="Make official passport photos, remove backgrounds, edit, resize, compress, and print 4x6 sheets directly in your browser."
+        title="Uploadio | Free AI Passport Photo Maker & Image Tools"
+        description="Create official passport photos, remove backgrounds, edit, resize, and compress images under 50 KB in seconds — 100% free in your browser."
         url="/"
         structuredData={homeSchemas}
       />
