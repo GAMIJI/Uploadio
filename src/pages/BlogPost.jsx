@@ -3,6 +3,7 @@ import { useParams, Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Clock, Tag } from 'lucide-react';
 import SEO from './SEO';
 import { blogPostsData } from '../data/blogData';
+import { generateArticleSchema, generateBreadcrumbSchema } from '../seo/schemas';
 
 const BlogPost = () => {
   const { slug } = useParams();
@@ -14,14 +15,25 @@ const BlogPost = () => {
 
   // Handle 404 - Post not found
   if (!post) {
-    return <Navigate to="/company" replace />;
+    return <Navigate to="/blog" replace />;
   }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative font-sans pt-24 pb-20">
-      <SEO 
-        title={`${post.title} - Uploadio Blog`} 
-        description={post.content[0].text.substring(0, 150) + "..."} 
+      <SEO
+        title={`${post.title} - Uploadio Blog`}
+        description={post.content[0].text.substring(0, 155)}
+        url={`/blog/${post.slug}`}
+        image={post.imgUrl}
+        type="article"
+        structuredData={[
+          generateArticleSchema(post),
+          generateBreadcrumbSchema([
+            { name: 'Home', url: '/' },
+            { name: 'Blog', url: '/blog' },
+            { name: post.title, url: `/blog/${post.slug}` },
+          ]),
+        ]}
       />
       
       {/* Background Decor */}
@@ -31,7 +43,7 @@ const BlogPost = () => {
         
         {/* Back Button */}
         <Link 
-          to="/company" 
+          to="/blog" 
           className="inline-flex items-center gap-2 text-sm font-bold text-gray-500 hover:text-blue-600 transition-colors mb-8 group"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />

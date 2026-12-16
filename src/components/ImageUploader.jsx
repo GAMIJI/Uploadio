@@ -48,7 +48,8 @@ const ImageUploader = ({
   onError, 
   className = '', 
   multiple = false,
-  theme = 'blue' // 'blue' | 'orange' | 'emerald'
+  theme = 'blue', // 'blue' | 'orange' | 'emerald'
+  compact = false
 }) => {
   const [uploadState, setUploadState] = useState('idle'); // 'idle' | 'loading' | 'error'
   const [errorMessage, setErrorMessage] = useState('');
@@ -88,29 +89,22 @@ const ImageUploader = ({
       return;
     }
 
-    // 2. Handle Success
+    // 2. Handle Success immediately without artificial delay
     if (acceptedFiles.length > 0) {
-      setUploadState('loading');
-      
-      // Short, non-blocking visual feedback before passing data to parent
-      timerRef.current = setTimeout(() => {
-        try {
-          const filesWithPreviews = acceptedFiles.map(file => ({
-            file,
-            preview: URL.createObjectURL(file)
-          }));
-          
-          onImageUpload(multiple ? filesWithPreviews : filesWithPreviews[0]);
-          toast.success('Photo uploaded successfully!');
-          
-          // Reset state silently in case parent doesn't unmount this component
-          setUploadState('idle');
-        } catch (err) {
-          setUploadState('error');
-          setErrorMessage('Failed to process the image. Please try again.');
-          onError?.('Failed to process image.');
-        }
-      }, 600);
+      try {
+        const filesWithPreviews = acceptedFiles.map(file => ({
+          file,
+          preview: URL.createObjectURL(file)
+        }));
+
+        onImageUpload(multiple ? filesWithPreviews : filesWithPreviews[0]);
+        toast.success('Photo ready!');
+        setUploadState('idle');
+      } catch (err) {
+        setUploadState('error');
+        setErrorMessage('Failed to process the image. Please try again.');
+        onError?.('Failed to process image.');
+      }
     }
   }, [onImageUpload, onError, multiple]);
 
@@ -186,9 +180,10 @@ const ImageUploader = ({
       <div
         {...getRootProps()}
         className={`
-          relative flex flex-col items-center justify-center w-full px-6 py-10 sm:py-14 text-center
+          relative flex flex-col items-center justify-center w-full text-center
           backdrop-blur-2xl transition-all duration-300 ease-out cursor-pointer
-          border-2 border-dashed rounded-[2.5rem] outline-none focus-visible:ring-4 focus-visible:ring-blue-500/50
+          border-2 border-dashed rounded-[2rem] outline-none focus-visible:ring-4 focus-visible:ring-blue-500/50
+          ${compact ? 'px-5 py-6 sm:py-8' : 'px-6 py-10 sm:py-14 rounded-[2.5rem]'}
           ${isDragActive 
             ? `${currentTheme.borderActive} scale-[1.02] border-solid` 
             : 'border-gray-200/80 bg-white/80 hover:border-gray-300 hover:bg-white/95 hover:shadow-2xl hover:shadow-gray-200/50'
@@ -204,31 +199,32 @@ const ImageUploader = ({
         />
 
         {/* Upload Icon Container */}
-        <div className="relative mb-5 transition-transform duration-300 ease-out group-hover:-translate-y-1">
+        <div className={`relative transition-transform duration-300 ease-out group-hover:-translate-y-1 ${compact ? 'mb-3.5' : 'mb-5'}`}>
           {isDragActive && (
             <div className={`absolute inset-0 rounded-full animate-ping opacity-25 bg-current ${currentTheme.accentText}`} />
           )}
           <div className={`
-            relative flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl transition-all duration-300 shadow-xl
+            relative flex items-center justify-center rounded-2xl transition-all duration-300 shadow-xl
+            ${compact ? 'w-14 h-14' : 'w-16 h-16 sm:w-20 sm:h-20'}
             ${isDragActive 
               ? `${currentTheme.iconBgActive} scale-110 rotate-0` 
               : 'bg-white text-gray-700 shadow-gray-200/80 border border-gray-100/80 rotate-2 group-hover:rotate-0 group-hover:text-gray-900'
             }
           `}>
-            <Upload className={`w-8 h-8 sm:w-9 sm:h-9 transition-transform duration-300 ${isDragActive ? '-translate-y-1' : ''}`} />
+            <Upload className={`${compact ? 'w-7 h-7' : 'w-8 h-8 sm:w-9 sm:h-9'} transition-transform duration-300 ${isDragActive ? '-translate-y-1' : ''}`} />
           </div>
         </div>
 
         {/* Text Headers */}
-        <h3 className="text-xl sm:text-2xl md:text-3xl font-black mb-2 tracking-tight text-gray-900">
+        <h3 className={`font-black tracking-tight text-gray-900 ${compact ? 'text-lg sm:text-2xl mb-1.5' : 'text-xl sm:text-2xl md:text-3xl mb-2'}`}>
           {isDragActive ? 'Drop your photo here!' : 'Upload a photo'}
         </h3>
-        <p className="text-xs sm:text-sm font-medium text-gray-500 max-w-xs sm:max-w-sm mb-6 leading-relaxed">
+        <p className={`text-xs sm:text-sm font-medium text-gray-500 max-w-xs sm:max-w-sm leading-relaxed ${compact ? 'mb-4' : 'mb-6'}`}>
           Drag and drop your file here, or click anywhere to open your browser storage.
         </p>
 
         {/* Action Button */}
-        <div className="mb-6 pointer-events-none relative inline-block">
+        <div className={`${compact ? 'mb-4' : 'mb-6'} pointer-events-none relative inline-block`}>
           {/* Animated Glow behind main CTA */}
           <div className={`absolute inset-0 bg-gradient-to-r ${currentTheme.button} rounded-xl blur-md opacity-40 group-hover:opacity-75 transition-opacity duration-300 animate-pulse`} />
           

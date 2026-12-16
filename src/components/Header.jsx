@@ -1,250 +1,211 @@
 import React, { memo, useState, useEffect, useCallback, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { 
-  Menu, X, ChevronDown, Sparkles, Home, Image as ImageIcon, 
-  Crop, RefreshCw, Layers, Zap, CheckCircle, 
-  ShieldCheck, Globe2, Award, ArrowRight, Star,
-  Mail, Phone, MapPin, Clock
+import {
+  Menu, X, ChevronDown, Sparkles, Home, Image as ImageIcon,
+  Crop, RefreshCw, Layers, Zap, ArrowRight, Sliders, Rocket
 } from 'lucide-react'
+
+const PRIMARY_NAV = [
+  { path: '/', label: 'Home', icon: Home, exact: true },
+  { path: '/passport-photo-maker', label: 'Passport Photo', icon: ImageIcon },
+  { path: '/background-remover', label: 'Remove BG', icon: Sparkles }
+]
+
+const TOOLS_DROPDOWN = [
+  {
+    path: '/image-resizer',
+    label: 'Image Resizer',
+    description: 'Scale & adjust dimensions',
+    icon: Crop,
+    gradient: 'from-blue-500 to-indigo-600',
+    badge: 'Popular'
+  },
+  {
+    path: '/image-compressor',
+    label: 'Image Compressor',
+    description: 'Reduce file size instantly',
+    icon: Zap,
+    gradient: 'from-emerald-500 to-teal-600',
+    badge: 'Fast'
+  },
+  {
+    path: '/image-converter',
+    label: 'Image Converter',
+    description: 'Convert PNG, JPG & WEBP',
+    icon: RefreshCw,
+    gradient: 'from-orange-500 to-rose-600',
+    badge: 'New'
+  },
+  {
+    path: '/photo-editor',
+    label: 'Photo Editor',
+    description: 'Filters, lighting & captions',
+    icon: Sliders,
+    gradient: 'from-purple-500 to-pink-600',
+    badge: 'Pro'
+  }
+]
 
 const Header = () => {
   const [isOpen, setIsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const [activeDropdown, setActiveDropdown] = useState(null)
-  const [isMobile, setIsMobile] = useState(false)
   const location = useLocation()
-  const dropdownTimeoutRef = useRef(null)
-  const mobileMenuRef = useRef(null)
-  const menuButtonRef = useRef(null)
 
-  // Detect mobile for responsive behavior
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 1024)
-    }
-    checkMobile()
-    window.addEventListener('resize', checkMobile)
-    return () => window.removeEventListener('resize', checkMobile)
-  }, [])
+  const headerRef = useRef(null)
+  const dropdownTimerRef = useRef(null)
 
-  // High-performance scroll detection with RAF
   useEffect(() => {
     let ticking = false
-
     const handleScroll = () => {
       if (!ticking) {
         window.requestAnimationFrame(() => {
-          const isScrolled = window.scrollY > 15
-          setScrolled(prev => (prev === isScrolled ? prev : isScrolled))
+          const next = window.scrollY > 12
+          setScrolled((prev) => (prev === next ? prev : next))
           ticking = false
         })
         ticking = true
       }
     }
-
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
-  // Close menus on route change
   useEffect(() => {
     setIsOpen(false)
-    setActiveDropdown(null)
-    // Focus management
-    if (menuButtonRef.current) {
-      menuButtonRef.current.focus()
-    }
-  }, [location])
+    setToolsOpen(false)
+  }, [location.pathname])
 
-  // Handle escape key
   useEffect(() => {
-    const handleEscape = (e) => {
+    const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         setIsOpen(false)
-        setActiveDropdown(null)
-        menuButtonRef.current?.focus()
+        setToolsOpen(false)
       }
     }
-    document.addEventListener('keydown', handleEscape)
-    return () => document.removeEventListener('keydown', handleEscape)
+    const onClickOutside = (e) => {
+      if (headerRef.current && !headerRef.current.contains(e.target)) {
+        setToolsOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('mousedown', onClickOutside)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('mousedown', onClickOutside)
+      if (dropdownTimerRef.current) clearTimeout(dropdownTimerRef.current)
+    }
   }, [])
 
-  // Trap focus in mobile menu
   useEffect(() => {
-    if (isOpen && mobileMenuRef.current) {
-      const focusable = mobileMenuRef.current.querySelectorAll(
-        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      )
-      if (focusable.length > 0) {
-        focusable[0].focus()
-      }
+    document.body.style.overflow = isOpen ? 'hidden' : ''
+    return () => {
+      document.body.style.overflow = ''
     }
   }, [isOpen])
 
-  const navItems = [
-    {
-      path: '/',
-      label: 'Home',
-      icon: <Home className="w-4 h-4" />,
-      exact: true
-    },
-    {
-      path: '/passport-photo-maker',
-      label: 'Passport Photo',
-      icon: <ImageIcon className="w-4 h-4" />,
-    },
-    {
-      path: '/background-remover',
-      label: 'Remove BG',
-      icon: <Sparkles className="w-4 h-4" />,
-    },
-  ]
-
-  const toolsDropdown = [
-    {
-      path: '/image-resizer',
-      label: 'Image Resizer',
-      icon: <Crop className="w-4 h-4 text-white" />,
-      description: 'Scale & adjust dimensions',
-      gradient: 'from-blue-500/90 to-indigo-600/90',
-      shadow: 'shadow-blue-500/30',
-      badge: 'Popular'
-    },
-    {
-      path: '/image-compressor',
-      label: 'Image Compressor',
-      icon: <Zap className="w-4 h-4 text-white" />,
-      description: 'Reduce file size instantly',
-      gradient: 'from-emerald-400/90 to-teal-500/90',
-      shadow: 'shadow-emerald-500/30',
-      badge: 'Fast'
-    },
-    {
-      path: '/image-converter',
-      label: 'Image Converter',
-      icon: <RefreshCw className="w-4 h-4 text-white" />,
-      description: 'Switch between PNG, JPG, WEBP',
-      gradient: 'from-orange-400/90 to-rose-500/90',
-      shadow: 'shadow-orange-500/30',
-      badge: 'New'
-    },
-    {
-      path: '/photo-editor',
-      label: 'Photo Editor',
-      icon: <Layers className="w-4 h-4 text-white" />,
-      description: 'Advanced editing tools',
-      gradient: 'from-purple-500/90 to-pink-500/90',
-      shadow: 'shadow-purple-500/30',
-      badge: 'Pro'
-    },
-  ]
-
-  // Social links for mobile
-  // const socialLinks = [
-  //   { icon: Twitter, label: 'Twitter', href: '#' },
-  //   { icon: Instagram, label: 'Instagram', href: '#' },
-  //   { icon: Youtube, label: 'YouTube', href: '#' },
-  //   { icon: Linkedin, label: 'LinkedIn', href: '#' },
-  // ]
-
-  const isActivePath = useCallback((path, exact = false) => {
-    if (exact) return location.pathname === path
-    return location.pathname === path || location.pathname.startsWith(path + '/')
-  }, [location.pathname])
-
-  const handleDropdownEnter = useCallback(() => {
-    if (dropdownTimeoutRef.current) {
-      clearTimeout(dropdownTimeoutRef.current)
-    }
-    setActiveDropdown('tools')
+  const openToolsHover = useCallback(() => {
+    if (dropdownTimerRef.current) clearTimeout(dropdownTimerRef.current)
+    setToolsOpen(true)
   }, [])
 
-  const handleDropdownLeave = useCallback(() => {
-    dropdownTimeoutRef.current = setTimeout(() => {
-      setActiveDropdown(null)
-    }, 100)
+  const closeToolsHover = useCallback(() => {
+    dropdownTimerRef.current = setTimeout(() => setToolsOpen(false), 120)
   }, [])
 
-  const handleLinkClick = useCallback(() => {
+  const closeAll = useCallback(() => {
     setIsOpen(false)
-    setActiveDropdown(null)
+    setToolsOpen(false)
   }, [])
+
+  const isActivePath = useCallback(
+    (path, exact = false) =>
+      exact ? location.pathname === path : location.pathname === path || location.pathname.startsWith(`${path}/`),
+    [location.pathname]
+  )
+
+  const isAnyToolActive = TOOLS_DROPDOWN.some((t) => isActivePath(t.path))
 
   return (
     <>
-      {/* Floating Island Header Container */}
-      <header 
-        className="fixed top-0 inset-x-0 z-50 pt-3 md:pt-4 px-3 sm:px-6 lg:px-8 transition-all duration-500 pointer-events-none"
-        role="banner"
-      >
-        <div 
-          className={`max-w-6xl mx-auto rounded-[1.75rem] pointer-events-auto transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            scrolled 
-              ? 'bg-white/70 backdrop-blur-2xl backdrop-saturate-200 border border-white/40 shadow-[0_8px_32px_0_rgba(31,38,135,0.08)] py-2.5 px-4 md:px-6' 
-              : 'bg-white/50 backdrop-blur-xl backdrop-saturate-150 border border-white/60 shadow-[0_4px_24px_0_rgba(0,0,0,0.03)] py-3 px-4 md:px-6'
-          }`}
-        >
-          <div className="flex justify-between items-center">
+      {/* Backdrop overlay when mobile menu is open */}
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-xs md:hidden animate-in fade-in duration-200"
+          onClick={() => setIsOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-            {/* Logo Section */}
+      <header
+        ref={headerRef}
+        role="banner"
+        className={`sticky top-0 z-50 w-full px-3 sm:px-6 pt-3 sm:pt-4 pb-1.5 transition-all duration-300 ${
+          scrolled
+            ? 'bg-slate-50/90 backdrop-blur-xl'
+            : 'bg-slate-50/70 backdrop-blur-md'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto">
+          {/* Floating Rounded Header Bar */}
+          <div
+            className={`flex items-center justify-between px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/95 backdrop-blur-2xl border transition-all duration-300 ${
+              scrolled
+                ? 'border-gray-200/90 shadow-[0_10px_30px_rgba(15,23,42,0.09)]'
+                : 'border-gray-200/75 shadow-[0_6px_20px_rgba(15,23,42,0.05)]'
+            }`}
+          >
+            {/* Brand Logo */}
             <Link
               to="/"
-              className="flex items-center gap-3 group outline-none rounded-2xl focus:ring-2 focus:ring-purple-500 focus:ring-offset-2"
-              aria-label="Uploadio home"
+              onClick={closeAll}
+              className="flex items-center gap-2.5 pl-1 pr-2 py-0.5 rounded-full group outline-none focus-visible:ring-2 focus-visible:ring-purple-500 shrink-0"
+              aria-label="Uploadio Home"
             >
-              <div className="relative flex items-center justify-center overflow-hidden rounded-2xl p-1.5 bg-white/60 border border-white/70 shadow-sm group-hover:shadow-md group-hover:scale-105 transition-all duration-300 ease-out">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white border border-purple-100/80 shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform duration-200">
                 <img
-                  src="/logo.webp"
+                  src="/logo-sm.webp"
                   alt="Uploadio Logo"
-                  className="w-9 h-9 md:w-10 md:h-10 object-contain drop-shadow-sm"
+                  width={24}
+                  height={24}
+                  className="w-5 h-5 sm:w-6 sm:h-6 object-contain"
                   loading="eager"
                   decoding="async"
                   draggable={false}
                 />
-                {/* Glow effect on hover */}
-                <div className="absolute inset-0 bg-gradient-to-tr from-purple-500/20 to-pink-500/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl" />
               </div>
-
-              <div className="flex flex-col justify-center">
-                <span className="text-lg md:text-xl font-extrabold tracking-tight leading-none bg-gradient-to-r from-gray-900 via-gray-800 to-purple-900 bg-clip-text text-transparent">
+              <div className="flex flex-col leading-none">
+                <span className="text-base sm:text-lg font-black tracking-tight bg-gradient-to-r from-gray-900 via-gray-800 to-purple-800 bg-clip-text text-transparent">
                   Uploadio
                 </span>
-                <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-gray-400 mt-0.5 hidden sm:block">
-                  AI IMAGE STUDIO
+                <span className="text-[8px] font-extrabold uppercase tracking-[0.22em] text-gray-400 hidden sm:block mt-0.5">
+                  AI Studio
                 </span>
               </div>
             </Link>
 
-            {/* Desktop Navigation */}
-            <nav 
-              className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-gray-900/[0.04] border border-white/40 shadow-inner backdrop-blur-md"
-              role="navigation"
+            {/* Desktop & Tablet Pill Navigation (Exact Original Tabs) */}
+            <nav
+              className="hidden md:flex items-center gap-1 p-1 rounded-full bg-slate-900/[0.045] border border-black/[0.03]"
               aria-label="Main navigation"
             >
-              {navItems.map((item) => {
+              {PRIMARY_NAV.map((item) => {
+                const Icon = item.icon
                 const active = isActivePath(item.path, item.exact)
                 return (
                   <NavLink
                     key={item.path}
                     to={item.path}
                     end={item.exact}
-                    className={`
-                      relative px-4 py-2 rounded-full text-xs font-bold transition-all duration-300 flex items-center gap-2 group outline-none
-                      ${active 
-                        ? 'text-gray-900 bg-white/80 backdrop-blur-md shadow-[0_2px_12px_rgba(0,0,0,0.08)] border border-white/80' 
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-white/40'
-                      }
-                      focus:ring-2 focus:ring-purple-500 focus:ring-offset-2
-                    `}
-                    aria-current={active ? 'page' : undefined}
+                    onClick={closeAll}
+                    className={`px-3.5 lg:px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                      active
+                        ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/[0.05]'
+                        : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                    }`}
                   >
-                    <span className={`transition-transform duration-300 ${active ? 'scale-110 text-purple-600' : 'group-hover:scale-110'}`}>
-                      {item.icon}
-                    </span>
+                    <Icon className={`w-3.5 h-3.5 transition-colors ${active ? 'text-purple-600' : 'text-gray-500'}`} />
                     <span>{item.label}</span>
-                    {active && (
-                      <span className="absolute -top-1 -right-1 w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
-                    )}
                   </NavLink>
                 )
               })}
@@ -252,215 +213,175 @@ const Header = () => {
               {/* Tools Dropdown */}
               <div
                 className="relative"
-                onMouseEnter={handleDropdownEnter}
-                onMouseLeave={handleDropdownLeave}
-                onFocus={() => setActiveDropdown('tools')}
-                onBlur={() => setTimeout(() => setActiveDropdown(null), 100)}
+                onMouseEnter={openToolsHover}
+                onMouseLeave={closeToolsHover}
               >
                 <button
-                  className={`
-                    px-4 py-2 rounded-full text-xs font-bold transition-all duration-300 flex items-center gap-2 group outline-none
-                    ${activeDropdown === 'tools' ? 'text-gray-900 bg-white/80 shadow-sm border border-white/80' : 'text-gray-600 hover:text-gray-900 hover:bg-white/40'}
-                    focus:ring-2 focus:ring-purple-500 focus:ring-offset-2
-                  `}
-                  aria-expanded={activeDropdown === 'tools'}
+                  type="button"
+                  onClick={() => setToolsOpen((prev) => !prev)}
+                  aria-expanded={toolsOpen}
                   aria-haspopup="true"
-                  aria-controls="tools-dropdown"
+                  className={`px-3.5 lg:px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all duration-200 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                    toolsOpen || isAnyToolActive
+                      ? 'bg-white text-gray-900 shadow-sm ring-1 ring-black/[0.05]'
+                      : 'text-gray-600 hover:text-gray-900 hover:bg-white/60'
+                  }`}
                 >
-                  <Layers className={`w-4 h-4 transition-transform duration-300 ${activeDropdown === 'tools' ? 'scale-110 text-purple-600' : 'group-hover:scale-110'}`} />
+                  <Layers className={`w-3.5 h-3.5 ${toolsOpen || isAnyToolActive ? 'text-purple-600' : 'text-gray-500'}`} />
                   <span>Tools</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${activeDropdown === 'tools' ? 'rotate-180 text-purple-600' : ''}`} />
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${toolsOpen ? 'rotate-180 text-purple-600' : ''}`} />
                 </button>
 
-                {/* Dropdown Menu */}
-                <div
-                  id="tools-dropdown"
-                  className={`
-                    absolute top-[calc(100%+0.75rem)] right-0 w-[360px] bg-white/80 backdrop-blur-2xl backdrop-saturate-200 rounded-[1.75rem] shadow-[0_20px_50px_rgba(0,0,0,0.12)] border border-white/60 p-2 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-top-right
-                    ${activeDropdown === 'tools' ? 'opacity-100 scale-100 translate-y-0 visible' : 'opacity-0 scale-95 -translate-y-2 invisible'}
-                  `}
-                  role="menu"
-                >
-                  <div className="grid gap-1">
-                    {toolsDropdown.map((tool) => (
+                {toolsOpen && (
+                  <div
+                    role="menu"
+                    className="absolute top-[calc(100%+0.65rem)] right-0 w-[340px] bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_20px_50px_rgba(15,23,42,0.14)] border border-white/80 ring-1 ring-black/[0.04] p-2.5 animate-in fade-in zoom-in-95 duration-150 origin-top-right"
+                  >
+                    <div className="space-y-1">
+                      {TOOLS_DROPDOWN.map((tool) => {
+                        const Icon = tool.icon
+                        return (
+                          <Link
+                            key={tool.path}
+                            to={tool.path}
+                            onClick={closeAll}
+                            role="menuitem"
+                            className="flex items-center gap-3 p-2.5 rounded-2xl hover:bg-slate-50/90 transition-all group"
+                          >
+                            <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${tool.gradient} flex items-center justify-center text-white shrink-0 shadow-xs group-hover:scale-105 transition-transform`}>
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-gray-900 group-hover:text-purple-700">
+                                  {tool.label}
+                                </span>
+                                {tool.badge && (
+                                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-purple-100 text-purple-700">
+                                    {tool.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-gray-500 truncate">{tool.description}</p>
+                            </div>
+                            <ArrowRight className="w-3.5 h-3.5 text-gray-300 group-hover:text-purple-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </Link>
+                        )
+                      })}
+                    </div>
+
+                    <div className="mt-2 pt-2 border-t border-gray-100 px-2 pb-0.5">
                       <Link
-                        key={tool.path}
-                        to={tool.path}
-                        onClick={handleLinkClick}
-                        className="flex items-start gap-3.5 p-3 rounded-2xl hover:bg-white/60 border border-transparent hover:border-white/50 transition-all duration-200 group outline-none focus:ring-2 focus:ring-purple-500"
-                        role="menuitem"
+                        to="/labs"
+                        onClick={closeAll}
+                        className="flex items-center justify-between p-2 rounded-xl bg-gradient-to-r from-purple-50 to-pink-50 hover:from-purple-100/80 hover:to-pink-100/80 transition-colors"
                       >
-                        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${tool.gradient} flex items-center justify-center shrink-0 shadow-md ${tool.shadow} group-hover:scale-110 transition-transform duration-300`}>
-                          {tool.icon}
-                        </div>
-                        <div className="flex flex-col justify-center flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="text-xs font-bold text-gray-900 group-hover:text-purple-600 transition-colors">
-                              {tool.label}
-                            </p>
-                            {tool.badge && (
-                              <span className="text-[8px] font-bold text-white bg-gradient-to-r from-purple-500 to-pink-500 px-2 py-0.5 rounded-full">
-                                {tool.badge}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] font-semibold text-gray-500 line-clamp-1">{tool.description}</p>
-                        </div>
-                        <ArrowRight className="w-3.5 h-3.5 text-gray-300 group-hover:text-purple-500 group-hover:translate-x-1 transition-all" />
+                        <span className="text-[11px] font-bold text-purple-900 flex items-center gap-1.5">
+                          <Rocket className="w-3.5 h-3.5 text-purple-600" />
+                          <span>Uploadio AI Labs</span>
+                        </span>
+                        <span className="text-[10px] font-extrabold text-purple-600 inline-flex items-center gap-0.5">
+                          Preview <ArrowRight className="w-3 h-3" />
+                        </span>
                       </Link>
-                    ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </nav>
 
-            {/* Desktop CTA */}
-            {/* <div className="hidden lg:flex items-center gap-3">
-              <button
-                className="px-5 py-2.5 bg-gradient-to-r from-purple-600 via-purple-500 to-pink-600 text-white rounded-xl font-bold text-xs shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40 hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2"
-                aria-label="Upload photo"
-              >
-                <Upload className="w-4 h-4" />
-                Upload
-              </button>
-            </div> */}
-
-            {/* Mobile Menu Toggle */}
+            {/* Mobile Menu Toggle Button */}
             <button
-              ref={menuButtonRef}
-              onClick={() => setIsOpen(!isOpen)}
-              className="lg:hidden relative w-10 h-10 rounded-full bg-white/60 hover:bg-white/80 border border-white/60 shadow-sm flex items-center justify-center text-gray-700 transition-all duration-300 active:scale-95 outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2"
+              type="button"
+              onClick={() => setIsOpen((prev) => !prev)}
+              className="md:hidden w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-gray-200/70 shadow-xs flex items-center justify-center text-gray-700 active:scale-95 transition-all outline-none focus-visible:ring-2 focus-visible:ring-purple-500 cursor-pointer"
               aria-expanded={isOpen}
-              aria-controls="mobile-menu"
+              aria-controls="mobile-nav-panel"
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
             >
-              <div className="relative w-5 h-5 flex items-center justify-center">
-                <span className={`absolute transition-all duration-300 ${isOpen ? 'opacity-0 rotate-90 scale-50' : 'opacity-100 rotate-0 scale-100'}`}>
-                  <Menu className="w-5 h-5" />
-                </span>
-                <span className={`absolute transition-all duration-300 ${isOpen ? 'opacity-100 rotate-0 scale-100' : 'opacity-0 -rotate-90 scale-50'}`}>
-                  <X className="w-5 h-5" />
-                </span>
-              </div>
+              {isOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
 
-          {/* Mobile Menu */}
-          <div
-            id="mobile-menu"
-            ref={mobileMenuRef}
-            className={`
-              lg:hidden overflow-hidden transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] origin-top
-              ${isOpen ? 'max-h-[85vh] opacity-100 pt-4 pb-2' : 'max-h-0 opacity-0'}
-            `}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Mobile navigation"
-          >
-            <div className="space-y-6 border-t border-gray-200/40 pt-4">
-
-              {/* Primary Nav */}
-              <div className="space-y-1">
-                <p className="text-[9px] font-extrabold text-gray-400 uppercase tracking-widest px-3 mb-2">
-                  Main Menu
-                </p>
-                {navItems.map((item) => {
-                  const active = isActivePath(item.path, item.exact);
+          {/* Floating Mobile Menu Card (Detached cleanly below the pill) */}
+          {isOpen && (
+            <div
+              id="mobile-nav-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation"
+              className="md:hidden mt-2 bg-white/95 backdrop-blur-2xl rounded-3xl border border-white/80 ring-1 ring-black/[0.04] shadow-[0_20px_50px_rgba(15,23,42,0.16)] p-4 max-h-[calc(100vh-5.5rem)] overflow-y-auto space-y-4 animate-in fade-in slide-in-from-top-2 duration-200"
+            >
+              {/* Primary Navigation */}
+              <div className="space-y-1.5">
+                {PRIMARY_NAV.map((item) => {
+                  const Icon = item.icon
+                  const active = isActivePath(item.path, item.exact)
                   return (
                     <NavLink
                       key={item.path}
                       to={item.path}
                       end={item.exact}
-                      onClick={handleLinkClick}
-                      className={`
-                        flex items-center gap-3 px-3.5 py-3.5 rounded-2xl text-sm font-bold transition-all duration-200
-                        ${active 
-                          ? 'bg-white/80 text-purple-600 shadow-sm border border-white' 
-                          : 'text-gray-600 hover:bg-white/40'}
-                        focus:ring-2 focus:ring-purple-500
-                      `}
-                      role="menuitem"
-                      aria-current={active ? 'page' : undefined}
+                      onClick={closeAll}
+                      className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold transition-colors ${
+                        active
+                          ? 'bg-purple-50 text-purple-700 border border-purple-100'
+                          : 'text-gray-700 hover:bg-gray-50'
+                      }`}
                     >
-                      <span className={`transition-transform duration-200 ${active ? 'text-purple-600 scale-110' : 'text-gray-400'}`}>
-                        {item.icon}
-                      </span>
-                      {item.label}
-                      {active && <CheckCircle className="w-4 h-4 ml-auto text-purple-600" />}
+                      <Icon className={`w-4 h-4 ${active ? 'text-purple-600' : 'text-gray-400'}`} />
+                      <span>{item.label}</span>
                     </NavLink>
                   )
                 })}
               </div>
 
-              <div className="w-full h-px bg-gradient-to-r from-transparent via-gray-200/40 to-transparent" />
+              <div className="h-px bg-gray-100" />
 
-              {/* Tools Nav */}
+              {/* Tools Grid */}
               <div className="space-y-2">
-                <p className="text-[9px] font-extrabold text-gray-400 uppercase tracking-widest px-3 mb-2">
-                  AI Tools
+                <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 px-1">
+                  Photo Tools
                 </p>
-                <div className="grid gap-2">
-                  {toolsDropdown.map((tool) => (
-                    <Link
-                      key={tool.path}
-                      to={tool.path}
-                      onClick={handleLinkClick}
-                      className="flex items-center gap-3.5 px-3.5 py-3 rounded-2xl border border-white/40 bg-white/40 shadow-sm hover:bg-white/70 transition-all duration-200 active:scale-[0.98] focus:ring-2 focus:ring-purple-500"
-                      role="menuitem"
-                    >
-                      <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${tool.gradient} flex items-center justify-center shrink-0 shadow-sm`}>
-                        {tool.icon}
-                      </div>
-                      <div className="flex flex-col justify-center flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs font-bold text-gray-900">{tool.label}</p>
-                          {tool.badge && (
-                            <span className="text-[8px] font-bold text-white bg-gradient-to-r from-purple-500 to-pink-500 px-2 py-0.5 rounded-full">
-                              {tool.badge}
-                            </span>
-                          )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TOOLS_DROPDOWN.map((tool) => {
+                    const Icon = tool.icon
+                    return (
+                      <Link
+                        key={tool.path}
+                        to={tool.path}
+                        onClick={closeAll}
+                        className="flex items-center gap-3 p-2.5 rounded-2xl border border-gray-100 bg-slate-50/60 hover:bg-white hover:border-purple-100 transition-all"
+                      >
+                        <div className={`w-8 h-8 rounded-xl bg-gradient-to-br ${tool.gradient} flex items-center justify-center text-white shrink-0 shadow-xs`}>
+                          <Icon className="w-4 h-4" />
                         </div>
-                        <p className="text-[10px] font-semibold text-gray-500">{tool.description}</p>
-                      </div>
-                    </Link>
-                  ))}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-gray-900">{tool.label}</div>
+                          <div className="text-[10px] text-gray-500 truncate">{tool.description}</div>
+                        </div>
+                      </Link>
+                    )
+                  })}
                 </div>
               </div>
 
-              <div className="w-full h-px bg-gradient-to-r from-transparent via-gray-200/40 to-transparent" />
-
-              {/* Mobile CTA */}
-              {/* <div className="space-y-3 px-3">
-                <button
-                  className="w-full px-4 py-3.5 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 text-white rounded-xl font-bold text-sm shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40 transition-all duration-300 flex items-center justify-center gap-2 focus:ring-2 focus:ring-purple-500"
-                >
-                  <Upload className="w-4 h-4" />
-                  Upload Photo Free
-                </button>
-
-
-                <div className="flex justify-center gap-2 pt-2">
-                  {socialLinks.map((social) => (
-                    <a
-                      key={social.label}
-                      href={social.href}
-                      className="w-8 h-8 rounded-full bg-gray-100 hover:bg-purple-100 hover:text-purple-600 flex items-center justify-center text-gray-500 transition-all duration-200 focus:ring-2 focus:ring-purple-500"
-                      aria-label={social.label}
-                    >
-                      <social.icon className="w-3.5 h-3.5" />
-                    </a>
-                  ))}
-                </div>
-
-              </div> */}
-              
+              {/* AI Labs Quick Link */}
+              <Link
+                to="/labs"
+                onClick={closeAll}
+                className="flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-purple-50 to-pink-50 border border-purple-100"
+              >
+                <span className="text-xs font-bold text-purple-900 flex items-center gap-2">
+                  <Rocket className="w-4 h-4 text-purple-600" />
+                  <span>Explore Uploadio AI Labs</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-purple-600" />
+              </Link>
             </div>
-          </div>
+          )}
         </div>
       </header>
-
-      {/* Spacer */}
-      <div className="h-20 md:h-24" />
     </>
   )
 }

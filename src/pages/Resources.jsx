@@ -1,6 +1,7 @@
 import React from 'react'
 import { Search, BookOpen, Code, HelpCircle, ChevronRight } from 'lucide-react'
 import SEO from './SEO'
+import { generateBreadcrumbSchema } from '../seo/schemas'
 
 const Resources = ({ isApi = false }) => {
   const topics = isApi ? [
@@ -15,7 +16,19 @@ const Resources = ({ isApi = false }) => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
-      <SEO title={isApi ? "API Documentation - Pixora AI" : "Help Center & FAQs - Pixora AI"} />
+      <SEO
+        title={isApi ? 'API Documentation - Uploadio' : 'Help Center & FAQs - Uploadio'}
+        description={
+          isApi
+            ? 'Explore Uploadio developer documentation, REST endpoints, and image processing integrations.'
+            : 'Find answers to common questions about passport photos, background removal, and browser-based privacy on Uploadio.'
+        }
+        url={isApi ? '/api-docs' : '/help'}
+        structuredData={generateBreadcrumbSchema([
+          { name: 'Home', url: '/' },
+          { name: isApi ? 'API Docs' : 'Help Center', url: isApi ? '/api-docs' : '/help' },
+        ])}
+      />
       
       <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(#000 1px, transparent 1px)', backgroundSize: '16px 16px' }} />
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-emerald-400/20 rounded-full blur-[100px] pointer-events-none -translate-y-1/2" />

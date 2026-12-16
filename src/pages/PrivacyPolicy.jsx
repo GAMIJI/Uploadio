@@ -1,34 +1,21 @@
 import React from 'react'
 import SEO from './SEO'
+import { generateBreadcrumbSchema } from '../seo/schemas'
 
 const PrivacyPolicy = () => {
-  const breadcrumbSchema = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [{
-      "@type": "ListItem",
-      "position": 1,
-      "name": "Home",
-      "item": "https://Uploadio.com"
-    }, {
-      "@type": "ListItem",
-      "position": 2,
-      "name": "Privacy Policy",
-      "item": "https://Uploadio.com/privacy-policy"
-    }]
-  }
+  const breadcrumbSchema = generateBreadcrumbSchema([
+    { name: 'Home', url: '/' },
+    { name: 'Privacy Policy', url: '/privacy-policy' },
+  ])
 
   return (
     <>
-      <SEO 
-        title="Privacy Policy"
-        description="Read our privacy policy to understand how we collect, use, and protect your personal information when using Pixora AI."
-        url="https://Uploadio.com/privacy-policy"
+      <SEO
+        title="Privacy Policy - Uploadio"
+        description="Read our privacy policy to understand how we protect your data and process photos privately inside your browser on Uploadio."
+        url="/privacy-policy"
+        structuredData={breadcrumbSchema}
       />
-      
-      <script type="application/ld+json">
-        {JSON.stringify(breadcrumbSchema)}
-      </script>
 
       <div className="container mx-auto px-4 py-20">
         <div className="max-w-4xl mx-auto">

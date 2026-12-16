@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Target, Rocket, ArrowRight } from 'lucide-react';
 import SEO from './SEO';
+import { generateBreadcrumbSchema } from '../seo/schemas';
 // IMPORTANT: Import the centralized data we created in the previous step
 import { blogPostsData } from '../data/blogData';
 
@@ -18,7 +19,19 @@ const Company = ({ isBlog = false }) => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
-      <SEO title={isBlog ? "Blog - Uploadio" : "About Us - Uploadio"} />
+      <SEO
+        title={isBlog ? 'Blog - Uploadio Guides & ID Photo Tips' : 'About Us - Uploadio AI Photo Studio'}
+        description={
+          isBlog
+            ? 'Read guides on passport photo requirements, visa specifications, and AI photo editing workflows from Uploadio.'
+            : 'Learn about Uploadio, our privacy-first browser AI technology, and our mission to make pro photo tools free for everyone.'
+        }
+        url={isBlog ? '/blog' : '/about'}
+        structuredData={generateBreadcrumbSchema([
+          { name: 'Home', url: '/' },
+          { name: isBlog ? 'Blog' : 'About', url: isBlog ? '/blog' : '/about' },
+        ])}
+      />
       
       {/* Background Decorations */}
       <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(#000 1px, transparent 1px)', backgroundSize: '16px 16px' }} />

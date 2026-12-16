@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JCB Khata — Daily Logbook & Tractor Ledger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17h12l2-5H7l-4 5z"></path>
+            <path d="M15 12l3-7h3"></path>
+            <circle cx="7" cy="18" r="2.5"></circle>
+            <circle cx="15" cy="18" r="2.5"></circle>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>JCB Khata</h1>
+            <span class="save-pill" id="saveStatus">● Saved locally</span>
+          </div>
+          <p class="brand-sub">Daily JCB Hours, Tractor Trolleys, Diesel &amp; Jama Ledger</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary" id="openPasteModalBtn" title="Paste raw daily notes or WhatsApp messages">
+          <span>📋</span> Paste Note
+        </button>
+        <button class="btn btn-primary" id="openAddModalBtn">
+          <span>＋</span> New Entry
+        </button>
+        <div class="dropdown">
+          <button class="btn btn-ghost" id="toolsMenuBtn" aria-expanded="false">⚙️ Data ▾</button>
+          <div class="dropdown-menu" id="toolsMenu">
+            <button type="button" id="exportJsonBtn">⬇ Export Backup (.json)</button>
+            <button type="button" id="importJsonBtn">⬆ Import Backup (.json)</button>
+            <button type="button" id="exportCsvBtn">📊 Export Excel CSV (.csv)</button>
+            <button type="button" id="printLedgerBtn">🖨 Print / Save PDF</button>
+            <hr />
+            <button type="button" id="resetSampleBtn" class="danger-text">↺ Restore May Sample Data</button>
+            <button type="button" id="clearAllBtn" class="danger-text">🗑 Clear All Data</button>
+          </div>
+          <input type="file" id="importFileInput" accept=".json" hidden />
+        </div>
+      </div>
+    </header>
+
+    <!-- Summary KPI Strip -->
+    <section class="kpi-grid" id="kpiGrid" aria-label="Monthly Summary"></section>
+
+    <!-- Navigation Tabs & Filter Bar -->
+    <div class="controls-bar">
+      <nav class="tabs" role="tablist" aria-label="Ledger views">
+        <button class="tab-btn active" data-view="daily" role="tab" aria-selected="true">📅 Daily Log</button>
+        <button class="tab-btn" data-view="parties" role="tab" aria-selected="false">📒 Party Khata</button>
+        <button class="tab-btn" data-view="drivers" role="tab" aria-selected="false">🚜 Tractors &amp; Drivers</button>
+        <button class="tab-btn" data-view="diesel" role="tab" aria-selected="false">⛽ Diesel &amp; Expenses</button>
+        <button class="tab-btn" data-view="calculator" role="tab" aria-selected="false">⏱ Time &amp; Rate Calc</button>
+      </nav>
+
+      <div class="filters-row">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input type="search" id="searchInput" placeholder="Search party, driver, note, date..." />
+        </div>
+        <select id="monthFilter" aria-label="Filter by month">
+          <option value="all">All Months</option>
+        </select>
+        <select id="typeFilter" aria-label="Filter by entry type">
+          <option value="all">All Types</option>
+          <option value="jcb_work">JCB Hours</option>
+          <option value="trip_work">Trali / Truck</option>
+          <option value="diesel">Diesel / Fuel</option>
+          <option value="jama">Jama (Received)</option>
+          <option value="expense">Expense / Kist</option>
+          <option value="day_off">Off Days</option>
+        </select>
+        <select id="statusFilter" aria-label="Filter by payment status">
+          <option value="all">All Status</option>
+          <option value="pending">Pending / Unsettled</option>
+          <option value="jama">Jama / Settled</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Main View Container -->
+    <main id="mainContent" class="main-content"></main>
+  </div>
+
+  <!-- Add / Edit Entry Modal -->
+  <div class="modal-backdrop" id="entryModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+      <div class="modal-header">
+        <h2 id="entryModalTitle">Add New Entry</h2>
+        <button type="button" class="icon-close" data-close="entryModal" aria-label="Close">✕</button>
+      </div>
+      <form id="entryForm" class="modal-body">
+        <input type="hidden" id="entryId" />
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="entryDate">Date</label>
+            <input type="date" id="entryDate" required />
+          </div>
+          <div class="field">
+            <label for="entryType">Entry Type</label>
+            <select id="entryType" required>
+              <option value="jcb_work">🚜 JCB Hourly Work</option>
+              <option value="trip_work">🚛 Tractor / Trali / Truck</option>
+              <option value="diesel">⛽ Diesel / Fuel</option>
+              <option value="jama">✅ Jama (Payment Received)</option>
+              <option value="expense">💸 Expense / Staff / Kist</option>
+              <option value="day_off">⏸ Off Day / Note</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dynamic fields by type -->
+        <div id="dynamicFields"></div>
+
+        <div class="field">
+          <label for="entryNotes">Notes / Remarks</label>
+          <input type="text" id="entryNotes" placeholder="e.g. pass se, gagan sir, khait pr, sadi, recharge..." />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="entryModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveEntryBtn">Save Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Smart Paste Note Modal -->
+  <div class="modal-backdrop" id="pasteModal" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="pasteModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="pasteModalTitle">Smart Daily Note Importer</h2>
+          <p class="modal-subtitle">Paste your raw WhatsApp / notepad log (e.g. <code>2 june 80 liter</code>, <code>Dinesh 12:30 to 1:20</code>, <code>Chotu da 6 trali</code>)</p>
+        </div>
+        <button type="button" class="icon-close" data-close="pasteModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="pasteDefaultDate">Default Date (if note has no date header)</label>
+            <input type="date" id="pasteDefaultDate" />
+          </div>
+          <div class="field">
+            <label for="pasteDefaultRate">Default JCB Rate (₹ / hr)</label>
+            <input type="number" id="pasteDefaultRate" value="1200" min="0" step="50" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="pasteTextarea">Raw Log Text</label>
+          <textarea id="pasteTextarea" rows="8" placeholder="Example:
+1 june 90 jcb. 20 tractor
+Dinesh doctor 8000 jama
+12:30 to 1:20
+2:40 to 4:00
+Chotu da 6 pass se , 9 trali gagan sir
+Pankaj Chapda 10 truck
+6000 kamal da kist"></textarea>
+        </div>
+        <div class="paste-actions">
+          <button type="button" class="btn btn-secondary" id="parsePreviewBtn">⚡ Parse &amp; Preview Entries</button>
+        </div>
+        <div id="parsePreviewArea" class="parse-preview" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="pasteModal">Close</button>
+        <button type="button" class="btn btn-primary" id="commitParsedBtn" disabled>Add Parsed Entries to Ledger</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Party Statement Modal -->
+  <div class="modal-backdrop" id="partyModal" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="partyModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="partyModalTitle">Party Statement</h2>
+          <p class="modal-subtitle" id="partyModalSub"></p>
+        </div>
+        <button type="button" class="icon-close" data-close="partyModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="partyModalBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="quickPartyJamaBtn">＋ Record Jama for Party</button>
+        <button type="button" class="btn btn-ghost" data-close="partyModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="sampleData.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

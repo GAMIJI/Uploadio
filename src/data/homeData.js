@@ -25,7 +25,7 @@ export const testimonials = [
 ];
 
 export const faqs = [
-  { q: 'Is Pixora AI completely free?', a: 'Yes! Our core tools are 100% free to use. We process images locally in your browser, which keeps our server costs low and allows us to offer these tools at no cost.' },
+  { q: 'Is Uploadio completely free?', a: 'Yes! Our core tools are 100% free to use. We process images locally in your browser, which keeps our server costs low and allows us to offer these tools at no cost.' },
   { q: 'What image formats do you support?', a: 'We currently support uploading JPG, JPEG, PNG, and WEBP formats up to 10MB in size.' },
   { q: 'Are my uploaded photos secure and private?', a: 'Absolutely. Because our AI models run directly in your browser, your photos never actually get sent to our servers. Your data stays entirely on your device.' },
   { q: 'Can I use this for official passport photos?', a: 'Yes! Our Passport Photo Maker tool is designed to crop and format photos to the exact millimeter specifications required by most global governments.' },

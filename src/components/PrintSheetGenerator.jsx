@@ -7,6 +7,27 @@ import {
 import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
 
+// Helper to draw images centered and with object-fit: cover, preventing distortion
+const drawImageCover = (ctx, img, dx, dy, dw, dh) => {
+  const imgW = img.naturalWidth || img.width;
+  const imgH = img.naturalHeight || img.height;
+  if (!imgW || !imgH || dw <= 0 || dh <= 0) return;
+
+  const imgAspect = imgW / imgH;
+  const targetAspect = dw / dh;
+  let sx = 0, sy = 0, sw = imgW, sh = imgH;
+
+  if (imgAspect > targetAspect) {
+    sw = imgH * targetAspect;
+    sx = (imgW - sw) / 2;
+  } else {
+    sh = imgW / targetAspect;
+    sy = (imgH - sh) / 2;
+  }
+
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+};
+
 // Reusable Collapsible Section for the Sidebar
 const CollapsibleSection = ({ title, icon: Icon, iconColor = "text-blue-500", defaultOpen = true, children }) => {
   const [isOpen, setIsOpen] = useState(defaultOpen);
@@ -229,10 +250,10 @@ const PrintSheetGenerator = ({
         ctx.save();
         ctx.translate(x + w / 2, y + h / 2);
         ctx.rotate((90 * Math.PI) / 180);
-        ctx.drawImage(img, -h / 2, -w / 2, h, w);
+        drawImageCover(ctx, img, -h / 2, -w / 2, h, w);
         ctx.restore();
       } else {
-        ctx.drawImage(img, x, y, w, h);
+        drawImageCover(ctx, img, x, y, w, h);
       }
 
       if (photoBorder > 0) {

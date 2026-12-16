@@ -11,20 +11,25 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'image-vendor': ['fabric', 'face-api.js', '@imgly/background-removal'],
-          'ui-vendor': ['lucide-react', 'react-hot-toast', 'react-dropzone'],
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'react-vendor'
+          }
         },
       },
     },
     chunkSizeWarningLimit: 1000,
     sourcemap: false,
     minify: 'terser',
-    target: 'esnext', // Upgraded to esnext for modern browser execution speed
+    target: 'esnext',
     cssCodeSplit: true,
   },
   optimizeDeps: {
-    include: ['react', 'react-dom', 'fabric', 'face-api.js'],
+    include: ['react', 'react-dom'],
   },
 })

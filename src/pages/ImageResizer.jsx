@@ -1,733 +1,657 @@
-import React, { useState, useRef, useEffect } from 'react'
-import { 
-  Download, RotateCcw, Maximize2, Settings2, Image as ImageIcon, 
-  Sparkles, CheckCircle, ArrowRight, Check, Sliders, X, 
-  HelpCircle, ShieldCheck, Zap, Layers, Grid, FileImage
+import React, { useState, useEffect, useCallback, useMemo, memo } from 'react'
+import {
+  Download, RotateCcw, Maximize2, Image as ImageIcon, Sparkles,
+  HelpCircle, Shield, Zap, Link2, Unlink2,
+  ArrowLeftRight, Layers, Lock
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
+const SIZE_PRESETS = [
+  { id: 'ig-sq', label: 'Instagram Post', w: 1080, h: 1080, ratio: '1:1' },
+  { id: 'ig-story', label: 'Story / Reels', w: 1080, h: 1920, ratio: '9:16' },
+  { id: 'yt-thumb', label: 'YouTube Thumb', w: 1280, h: 720, ratio: '16:9' },
+  { id: 'hd-1080', label: 'Full HD', w: 1920, h: 1080, ratio: '16:9' },
+  { id: 'og-blog', label: 'Web / OG Card', w: 1200, h: 630, ratio: '1.9:1' },
+  { id: 'passport-px', label: 'Passport 300DPI', w: 413, h: 531, ratio: '35:45' },
+]
+
+const SCALE_PERCENTS = [25, 50, 75, 100, 150]
+
+const FORMAT_OPTIONS = [
+  { id: 'jpg', label: 'JPG', mime: 'image/jpeg' },
+  { id: 'png', label: 'PNG', mime: 'image/png' },
+  { id: 'webp', label: 'WEBP', mime: 'image/webp' },
+]
+
+const estimateKbFromDataUrl = (dataUrl) => {
+  if (!dataUrl) return 0
+  const base64 = dataUrl.split(',')[1] || ''
+  return Math.max(1, Math.round((base64.length * 3) / 4 / 1024))
+}
+
+const drawCoverToCanvas = (ctx, img, targetW, targetH) => {
+  const imgW = img.naturalWidth || img.width
+  const imgH = img.naturalHeight || img.height
+  const imgAspect = imgW / imgH
+  const targetAspect = targetW / targetH
+
+  let sx = 0
+  let sy = 0
+  let sw = imgW
+  let sh = imgH
+
+  if (imgAspect > targetAspect) {
+    sw = imgH * targetAspect
+    sx = (imgW - sw) / 2
+  } else {
+    sh = imgW / targetAspect
+    sy = (imgH - sh) / 2
+  }
+
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH)
+}
+
 const ImageResizer = () => {
-  const [originalImage, setOriginalImage] = useState(null)
-  const [resizedImage, setResizedImage] = useState(null)
+  const [originalImage, setOriginalImage] = useState(null) // { preview, img, origW, origH, origKb }
   const [width, setWidth] = useState('')
   const [height, setHeight] = useState('')
-  const [maintainAspect, setMaintainAspect] = useState(true)
-  const [aspectRatio, setAspectRatio] = useState(null)
-  const [activeView, setActiveView] = useState('original') // 'original' | 'resized'
-  const [isMobilePanelOpen, setIsMobilePanelOpen] = useState(false)
-  const canvasRef = useRef(null)
-  const rafRef = useRef(null)
+  const [lockAspect, setLockAspect] = useState(true)
+  const [fitMode, setFitMode] = useState('cover') // 'cover' | 'stretch'
+  const [format, setFormat] = useState('jpg')
+  const [quality, setQuality] = useState(90)
 
-  const handleImageUpload = (image) => {
-    const img = new Image()
-    img.src = image.preview
-    img.onload = () => {
-      setOriginalImage({ ...image, img })
-      setWidth(img.width.toString())
-      setHeight(img.height.toString())
-      setAspectRatio(img.width / img.height)
-      setResizedImage(null)
-      setActiveView('original')
-      setIsMobilePanelOpen(false)
-    }
-  }
-
-  const handleWidthChange = (e) => {
-    const val = e.target.value
-    setWidth(val)
-    
-    if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    rafRef.current = requestAnimationFrame(() => {
-      const newWidth = parseInt(val) || 0
-      if (maintainAspect && aspectRatio && newWidth > 0) {
-        const newHeight = Math.round(newWidth / aspectRatio)
-        setHeight(newHeight.toString())
-      }
-    })
-  }
-
-  const handleHeightChange = (e) => {
-    const val = e.target.value
-    setHeight(val)
-
-    if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    rafRef.current = requestAnimationFrame(() => {
-      const newHeight = parseInt(val) || 0
-      if (maintainAspect && aspectRatio && newHeight > 0) {
-        const newWidth = Math.round(newHeight * aspectRatio)
-        setWidth(newWidth.toString())
-      }
-    })
-  }
+  const [resizedDataUrl, setResizedDataUrl] = useState(null)
+  const [resizedKb, setResizedKb] = useState(0)
+  const [activeView, setActiveView] = useState('resized') // 'resized' | 'original'
 
   useEffect(() => {
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      if (originalImage?.preview?.startsWith('blob:')) {
+        URL.revokeObjectURL(originalImage.preview)
+      }
     }
-  }, [])
+  }, [originalImage])
 
-  const resizeImage = () => {
-    const w = parseInt(width)
-    const h = parseInt(height)
+  const renderResized = useCallback(
+    (sourceImg, targetW, targetH, fmt, qual, mode) => {
+      if (!sourceImg || !targetW || !targetH || targetW <= 0 || targetH <= 0) return
+      const w = Math.min(8000, Math.round(targetW))
+      const h = Math.min(8000, Math.round(targetH))
 
-    if (!originalImage || !w || !h || w <= 0 || h <= 0) {
-      toast.error('Please enter valid dimensions above 0')
-      return
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+
+      if (fmt === 'jpg') {
+        ctx.fillStyle = '#FFFFFF'
+        ctx.fillRect(0, 0, w, h)
+      }
+
+      if (mode === 'cover') {
+        drawCoverToCanvas(ctx, sourceImg, w, h)
+      } else {
+        ctx.drawImage(sourceImg, 0, 0, w, h)
+      }
+
+      const mime = FORMAT_OPTIONS.find((f) => f.id === fmt)?.mime || 'image/jpeg'
+      const url = canvas.toDataURL(mime, fmt === 'png' ? 1.0 : qual / 100)
+      setResizedDataUrl(url)
+      setResizedKb(estimateKbFromDataUrl(url))
+    },
+    []
+  )
+
+  const handleImageUpload = useCallback(
+    (image) => {
+      if (!image?.preview) return
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        if (originalImage?.preview?.startsWith('blob:')) {
+          URL.revokeObjectURL(originalImage.preview)
+        }
+        const origW = img.naturalWidth || img.width
+        const origH = img.naturalHeight || img.height
+        const origKb = image.file ? Math.max(1, Math.round(image.file.size / 1024)) : 0
+        setOriginalImage({ ...image, img, origW, origH, origKb })
+        setWidth(String(origW))
+        setHeight(String(origH))
+        setLockAspect(true)
+        setActiveView('resized')
+        renderResized(img, origW, origH, format, quality, fitMode)
+      }
+      img.onerror = () => toast.error('Could not load image file.')
+      img.src = image.preview
+    },
+    [originalImage, format, quality, fitMode, renderResized]
+  )
+
+  const handleUseSample = useCallback(
+    (url) => {
+      handleImageUpload({ preview: url, name: 'sample.webp' })
+    },
+    [handleImageUpload]
+  )
+
+  // Live re-render whenever dimensions, format, quality, or fit mode change
+  useEffect(() => {
+    if (!originalImage?.img) return
+    const w = parseInt(width, 10)
+    const h = parseInt(height, 10)
+    if (!w || !h || w <= 0 || h <= 0) return
+
+    const timer = setTimeout(() => {
+      renderResized(originalImage.img, w, h, format, quality, fitMode)
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [originalImage, width, height, format, quality, fitMode, renderResized])
+
+  const handleWidthChange = (val) => {
+    setWidth(val)
+    const n = parseInt(val, 10)
+    if (lockAspect && originalImage && n > 0) {
+      const ratio = originalImage.origW / originalImage.origH
+      setHeight(String(Math.max(1, Math.round(n / ratio))))
     }
-
-    const canvas = canvasRef.current
-    canvas.width = w
-    canvas.height = h
-    
-    const ctx = canvas.getContext('2d')
-    // Use high quality image smoothing
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(originalImage.img, 0, 0, w, h)
-    
-    const resizedDataURL = canvas.toDataURL('image/png', 1.0)
-    setResizedImage(resizedDataURL)
-    setActiveView('resized')
-    setIsMobilePanelOpen(false)
-    toast.success('Image resized successfully!', { icon: '✨' })
   }
 
-  const downloadImage = () => {
-    if (resizedImage) {
-      const link = document.createElement('a')
-      link.download = `resized-${width}x${height}-${Date.now()}.png`
-      link.href = resizedImage
-      link.click()
-      toast.success('Image downloaded successfully!', { icon: '🎉' })
+  const handleHeightChange = (val) => {
+    setHeight(val)
+    const n = parseInt(val, 10)
+    if (lockAspect && originalImage && n > 0) {
+      const ratio = originalImage.origW / originalImage.origH
+      setWidth(String(Math.max(1, Math.round(n * ratio))))
     }
+  }
+
+  const applyScalePercent = (pct) => {
+    if (!originalImage) return
+    const w = Math.max(1, Math.round((originalImage.origW * pct) / 100))
+    const h = Math.max(1, Math.round((originalImage.origH * pct) / 100))
+    setWidth(String(w))
+    setHeight(String(h))
+    toast.success(`Scaled to ${pct}% (${w}×${h})`)
+  }
+
+  const applyPreset = (preset) => {
+    setLockAspect(false)
+    setFitMode('cover')
+    setWidth(String(preset.w))
+    setHeight(String(preset.h))
+    setActiveView('resized')
+    toast.success(`${preset.label}: ${preset.w}×${preset.h}px`)
+  }
+
+  const swapDimensions = () => {
+    setWidth(height)
+    setHeight(width)
+  }
+
+  const resetDimensions = () => {
+    if (!originalImage) return
+    setLockAspect(true)
+    setWidth(String(originalImage.origW))
+    setHeight(String(originalImage.origH))
   }
 
   const handleStartOver = () => {
+    if (originalImage?.preview?.startsWith('blob:')) {
+      URL.revokeObjectURL(originalImage.preview)
+    }
     setOriginalImage(null)
-    setResizedImage(null)
+    setResizedDataUrl(null)
     setWidth('')
     setHeight('')
-    setAspectRatio(null)
-    setActiveView('original')
-    setIsMobilePanelOpen(false)
+    setResizedKb(0)
   }
 
-  // --- STRUCTURED DATA SCHEMAS (TECHNICAL SEO) ---
-  const breadcrumbSchema = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [{
-      "@type": "ListItem",
-      "position": 1,
-      "name": "Home",
-      "item": "https://Uploadio.com"
-    }, {
-      "@type": "ListItem",
-      "position": 2,
-      "name": "Image Resizer",
-      "item": "https://Uploadio.com/image-resizer"
-    }]
+  const handleDownload = () => {
+    if (!resizedDataUrl) return
+    const link = document.createElement('a')
+    link.download = `uploadio-${width}x${height}.${format}`
+    link.href = resizedDataUrl
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    toast.success(`Downloaded ${width}×${height} ${format.toUpperCase()} (${resizedKb} KB)`, { icon: '🎉' })
   }
 
-  const webApplicationSchema = {
-    "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "Smart Image Resizer - Uploadio",
-    "url": "https://Uploadio.com/image-resizer",
-    "applicationCategory": "MultimediaApplication",
-    "operatingSystem": "All",
-    "browserRequirements": "Requires JavaScript. Requires HTML5 Canvas.",
-    "description": "Free web-based tool to resize JPG, PNG, and WebP images to custom pixel dimensions while preserving quality and aspect ratios.",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    }
-  }
+  const activeScalePct = useMemo(() => {
+    if (!originalImage || !width) return null
+    const pct = Math.round((parseInt(width, 10) / originalImage.origW) * 100)
+    return Number.isFinite(pct) ? pct : null
+  }, [originalImage, width])
 
-  const faqSchema = {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    "mainEntity": [
-      {
-        "@type": "Question",
-        "name": "How do I resize an image online?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Upload your photo, input your preferred width or height in pixels, keep 'Maintain Aspect Ratio' enabled to avoid stretching, and click 'Apply Resize' to preview and download your resized file."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Can I resize an image to custom dimensions?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Yes. You can enter any custom pixel width and height. Disabling the aspect ratio toggle allows independent stretching or squishing to meet exact platform specifications."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "How do I resize an image without stretching or distortion?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Ensure the 'Maintain Aspect Ratio' toggle is turned on. When you change either the width or height, the other value automatically recalculates proportionally based on the original image dimensions."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Are my images uploaded to a remote server?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "No. All canvas rendering and resizing logic happens completely locally inside your web browser. Your images are never saved, transferred, or stored on remote servers."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Does resizing an image affect its quality?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Scaling an image down generally preserves high sharpness and detail using HTML5 canvas smoothing. Upscaling a small image significantly beyond its original pixel count may introduce soft edges or blur, as missing detail cannot be artificially created."
-        }
-      },
-      {
-        "@type": "Question",
-        "name": "Is this online image resizer free to use?",
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": "Yes, our image resizer is completely free with no usage caps, registration, or hidden fees."
-        }
-      }
-    ]
-  }
+  const structuredData = [
+    generateWebApplicationSchema(
+      'Uploadio Smart Image Resizer',
+      '/image-resizer',
+      'Resize JPG, PNG, and WEBP images in seconds. Scale by percentage, pick social media presets with smart cover-crop, and export cleanly in your browser.'
+    ),
+    generateBreadcrumbSchema([
+      { name: 'Home', url: '/' },
+      { name: 'Image Resizer', url: '/image-resizer' },
+    ]),
+  ]
 
   return (
     <>
-      <SEO 
-        title="Image Resizer - Resize Images Online Free | Uploadio"
-        description="Resize JPG, PNG, and WebP images online for free. Set custom pixel dimensions, maintain aspect ratios, and download high-quality resized images instantly."
-        url="https://Uploadio.com/image-resizer"
+      <SEO
+        title="Smart Image Resizer — Resize Pixels, Presets & Formats Online"
+        description="Resize JPG, PNG, and WEBP images in seconds. Scale by percentage, pick social media presets with smart cover-crop, and export cleanly in your browser."
+        url="/image-resizer"
+        structuredData={structuredData}
       />
-      
-      <script type="application/ld+json">
-        {JSON.stringify(breadcrumbSchema)}
-      </script>
-      <script type="application/ld+json">
-        {JSON.stringify(webApplicationSchema)}
-      </script>
-      <script type="application/ld+json">
-        {JSON.stringify(faqSchema)}
-      </script>
 
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans flex flex-col">
-        
-        {/* Subtle background dotted pattern */}
-        <div 
-          className="absolute inset-0 opacity-[0.03] pointer-events-none" 
-          style={{ backgroundImage: 'radial-gradient(#000 1px, transparent 1px)', backgroundSize: '16px 16px' }} 
-        />
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/25 to-indigo-50/30 font-sans text-gray-800">
+        {!originalImage ? (
+          /* ================= PHASE 1: ABOVE-THE-FOLD UPLOAD ================= */
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-10 space-y-5 animate-in fade-in duration-300">
+            {/* Compact Header Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-xl px-4 py-3 rounded-2xl border border-white shadow-sm">
+              <div className="flex items-center gap-3 flex-wrap">
+                <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+                  Smart Image Resizer
+                </h1>
+                <span className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-blue-800">
+                  <Lock className="w-3 h-3 text-emerald-600" />
+                  <span>100% In-Browser • Free</span>
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-gray-500 hidden sm:inline">
+                Exact pixels, social presets & smart crop-fit
+              </span>
+            </div>
 
-        {/* Ambient Glowing Blobs */}
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-400/20 rounded-full blur-3xl pointer-events-none -translate-y-1/2" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-purple-400/20 rounded-full blur-3xl pointer-events-none translate-y-1/2" />
+            {/* Top Grid: Upload Dropzone + Quick Demo & Capabilities */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-7 bg-white/90 backdrop-blur-xl rounded-3xl p-4 sm:p-5 border border-white shadow-xl shadow-blue-500/5 flex flex-col justify-center">
+                <ImageUploader onImageUpload={handleImageUpload} theme="blue" compact={true} />
+              </div>
 
-        {/* Hidden Canvas for Processing */}
-        <canvas ref={canvasRef} className="hidden" />
-
-        <div className="flex-1 flex flex-col container mx-auto px-3 md:px-4 py-4 md:py-12 relative z-10 min-h-0">
-          
-          {/* Main Tool Header */}
-          <div className="text-center mb-4 md:mb-8 shrink-0 animate-in fade-in slide-in-from-top-4 duration-700">
-            <h1 className="text-2xl md:text-4xl lg:text-5xl font-extrabold mb-1 md:mb-2 text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 tracking-tight">
-              Smart Image Resizer
-            </h1>
-            <p className="text-xs md:text-base text-gray-500 max-w-xl mx-auto font-medium">
-              Resize your images instantly while preserving stunning quality and perfectly maintaining aspect ratios.
-            </p>
-          </div>
-
-          <div className="flex-1 flex flex-col min-h-0 w-full max-w-6xl mx-auto">
-            {!originalImage ? (
-              // Upload Stage
-              <div className="flex-1 flex flex-col justify-center min-h-0 animate-in fade-in zoom-in-95 duration-500 max-w-3xl mx-auto w-full">
-                <ImageUploader onImageUpload={handleImageUpload} />
-                
-                {/* Features Grid */}
-                <div className="mt-6 md:mt-8 grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 shrink-0 px-2 md:px-4">
-                  <div className="bg-white/70 backdrop-blur-sm rounded-2xl p-4 md:p-5 border border-white shadow-lg shadow-gray-200/50 flex flex-col items-center text-center hover:-translate-y-1 transition-transform">
-                    <div className="w-10 h-10 md:w-12 md:h-12 bg-gradient-to-br from-blue-500 to-indigo-500 rounded-xl flex items-center justify-center mb-2 md:mb-3 shadow-md shadow-blue-500/30">
-                      <Maximize2 className="w-5 h-5 md:w-6 md:h-6 text-white" />
+              <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
+                {/* Instant Sample */}
+                <div className="bg-white/90 rounded-3xl p-5 border border-white shadow-lg space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+                      <Zap className="w-4 h-4" />
                     </div>
-                    <h3 className="text-xs md:text-sm font-bold mb-1 text-gray-900">Custom Dimensions</h3>
-                    <p className="text-[11px] md:text-xs text-gray-500 font-medium">Scale precisely to your needs.</p>
+                    <h2 className="text-sm font-extrabold text-gray-900">Try Instant Demo</h2>
                   </div>
-                  
-                  <div className="bg-white/70 backdrop-blur-sm rounded-2xl p-5 border border-white shadow-lg shadow-gray-200/50 flex flex-col items-center text-center hover:-translate-y-1 transition-transform hidden md:flex">
-                    <div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-purple-500 rounded-xl flex items-center justify-center mb-3 shadow-md shadow-indigo-500/30">
-                      <Sparkles className="w-6 h-6 text-white" />
-                    </div>
-                    <h3 className="text-sm font-bold mb-1 text-gray-900">Maintain Quality</h3>
-                    <p className="text-xs text-gray-500 font-medium">High-resolution export smoothing.</p>
+                  <p className="text-xs text-gray-500 font-medium">
+                    Test instant scaling, social media presets, and format conversion using a sample photo:
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleUseSample('/samples/sample-1.webp')}
+                      className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
+                    >
+                      <img src="/samples/sample-1.webp" alt="Outdoor sample" className="w-9 h-9 rounded-xl object-cover shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-gray-900 truncate">Portrait 1</div>
+                        <div className="text-[10px] text-gray-400">Outdoor</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUseSample('/samples/sample-2.webp')}
+                      className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
+                    >
+                      <img src="/samples/sample-2.webp" alt="Studio sample" className="w-9 h-9 rounded-xl object-cover shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-gray-900 truncate">Portrait 2</div>
+                        <div className="text-[10px] text-gray-400">Studio</div>
+                      </div>
+                    </button>
                   </div>
-                  
-                  <div className="bg-white/70 backdrop-blur-sm rounded-2xl p-5 border border-white shadow-lg shadow-gray-200/50 flex flex-col items-center text-center hover:-translate-y-1 transition-transform hidden md:flex">
-                    <div className="w-12 h-12 bg-gradient-to-br from-emerald-400 to-teal-500 rounded-xl flex items-center justify-center mb-3 shadow-md shadow-emerald-500/30">
-                      <CheckCircle className="w-6 h-6 text-white" />
+                </div>
+
+                {/* Highlights */}
+                <div className="bg-white/90 rounded-3xl p-4 sm:p-5 border border-white shadow-sm space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <Maximize2 className="w-4 h-4" />
                     </div>
-                    <h3 className="text-sm font-bold mb-1 text-gray-900">100% Secure</h3>
-                    <p className="text-xs text-gray-500 font-medium">Processed locally on your device.</p>
+                    <div>
+                      <h3 className="text-xs font-extrabold text-gray-900">Zero-Distortion Smart Fit</h3>
+                      <p className="text-[11px] text-gray-500">Center-crops cleanly when changing aspect ratios.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <Shield className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-extrabold text-gray-900">JPG, PNG & WEBP Export</h3>
+                      <p className="text-[11px] text-gray-500">See real-time output KB before downloading.</p>
+                    </div>
                   </div>
                 </div>
               </div>
-            ) : (
-              // Editor Stage (Side-by-Side Layout)
-              <div className="flex-1 flex flex-col lg:flex-row gap-4 md:gap-6 min-h-0 animate-in fade-in zoom-in-95 duration-500 pb-16 md:pb-0">
-                
-                {/* Left Panel: Preview Area */}
-                <div className="flex-1 flex flex-col bg-white/80 backdrop-blur-xl rounded-[1.5rem] md:rounded-[2rem] shadow-xl shadow-blue-500/5 border border-white p-3 md:p-6 min-h-[350px] md:min-h-[400px]">
-                  
-                  {/* Segmented Toggle for Preview */}
-                  <div className="shrink-0 flex justify-between items-center mb-3 md:mb-4">
-                    <div className="bg-gray-100/80 backdrop-blur-md p-1 rounded-full inline-flex relative shadow-inner">
-                      <button
-                        onClick={() => setActiveView('original')}
-                        className={`relative z-10 flex items-center gap-1.5 px-3.5 md:px-5 py-1.5 md:py-2 rounded-full text-xs font-bold transition-all duration-300 ${
-                          activeView === 'original' ? 'text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                        }`}
-                      >
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        Original
-                      </button>
-                      {resizedImage && (
-                        <button
-                          onClick={() => setActiveView('resized')}
-                          className={`relative z-10 flex items-center gap-1.5 px-3.5 md:px-5 py-1.5 md:py-2 rounded-full text-xs font-bold transition-all duration-300 ${
-                            activeView === 'resized' ? 'text-blue-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                          }`}
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Resized Result
-                        </button>
-                      )}
-                      
-                      {/* Animated Slider Background */}
-                      <div 
-                        className="absolute top-1 bottom-1 bg-white rounded-full shadow-sm transition-all duration-300 ease-out"
-                        style={{ 
-                          width: resizedImage ? 'calc(50% - 4px)' : 'calc(100% - 8px)',
-                          transform: activeView === 'original' ? 'translateX(0)' : 'translateX(100%)' 
-                        }}
-                      />
-                    </div>
-                    
-                    <button onClick={handleStartOver} className="text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-100 transition-colors" title="Start Over">
-                      <RotateCcw className="w-5 h-5" />
-                    </button>
-                  </div>
+            </div>
+          </section>
+        ) : (
+          /* ================= PHASE 2: LIVE RESIZE WORKSPACE ================= */
+          <section className="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
+            {/* Top Workspace Bar */}
+            <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('resized')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                    activeView === 'resized' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Resized ({width}×{height})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('original')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                    activeView === 'original' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Original ({originalImage.origW}×{originalImage.origH})</span>
+                </button>
+              </div>
 
-                  {/* Image Display */}
-                  <div className="flex-1 relative w-full rounded-2xl md:rounded-3xl overflow-hidden bg-gray-50/50 border border-gray-100 flex items-center justify-center group touch-none">
-                    <div className="absolute inset-0 opacity-[0.04] pointer-events-none" style={{ 
-                      backgroundImage: 'repeating-linear-gradient(45deg, #000 25%, transparent 25%, transparent 75%, #000 75%, #000), repeating-linear-gradient(45deg, #000 25%, #fff 25%, #fff 75%, #000 75%, #000)', 
-                      backgroundPosition: '0 0, 10px 10px', 
-                      backgroundSize: '20px 20px' 
-                    }} />
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={handleStartOver}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>New Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={!resizedDataUrl}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:opacity-95 text-white text-xs font-bold shadow-md shadow-blue-500/20 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download {format.toUpperCase()}</span>
+                </button>
+              </div>
+            </div>
 
-                    <img 
-                      src={activeView === 'original' ? originalImage.preview : resizedImage} 
-                      alt={activeView === 'original' ? "Original uploaded image preview" : "Resized image result preview"}
-                      className="max-w-full max-h-[50vh] md:max-h-full object-contain p-2 md:p-4 drop-shadow-2xl transition-all duration-300 select-none"
+            {/* Main Studio Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Preview Canvas (7/8 cols) */}
+              <div className="lg:col-span-7 xl:col-span-8 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-3 sm:p-4 flex flex-col justify-between min-h-[340px] sm:min-h-[460px]">
+                <div className="flex-1 w-full rounded-2xl bg-slate-100/85 border border-gray-200/70 flex items-center justify-center p-3 sm:p-5 relative overflow-hidden">
+                  <div className="relative inline-block rounded-xl overflow-hidden shadow-xl ring-1 ring-black/10 bg-white">
+                    <img
+                      src={activeView === 'original' ? originalImage.preview : (resizedDataUrl || originalImage.preview)}
+                      alt={activeView === 'original' ? 'Original image preview' : 'Resized image preview'}
+                      className="max-w-full max-h-[48vh] w-auto h-auto object-contain block select-none"
+                      draggable={false}
                     />
-
-                    {/* Dimension Badge floating */}
-                    <div className="absolute bottom-3 right-3 md:bottom-4 md:right-4 bg-gray-900/80 backdrop-blur-md text-white text-[10px] md:text-[11px] font-mono font-medium px-2.5 py-1 md:px-3 md:py-1.5 rounded-lg shadow-lg">
-                      {activeView === 'original' 
-                        ? `${originalImage.img.width} × ${originalImage.img.height} px` 
-                        : `${width} × ${height} px`
-                      }
-                    </div>
                   </div>
                 </div>
 
-                {/* Mobile Floating Action Toggle Button */}
-                <div className="fixed bottom-4 left-4 right-4 z-30 md:hidden">
-                  <button
-                    onClick={() => setIsMobilePanelOpen(true)}
-                    className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white py-3.5 px-4 rounded-2xl font-bold shadow-xl flex items-center justify-center gap-2"
-                  >
-                    <Sliders className="w-4 h-4" />
-                    <span>Configure Dimensions & Apply</span>
-                  </button>
-                </div>
-
-                {/* Right Panel: Settings & Actions (Desktop view & Mobile drawer overlay) */}
-                <div className={`w-full lg:w-[360px] flex flex-col gap-4 shrink-0 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:bg-white max-md:rounded-t-[2rem] max-md:p-5 max-md:shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.15)] max-md:transition-transform max-md:duration-300 ${
-                  isMobilePanelOpen ? 'max-md:translate-y-0' : 'max-md:translate-y-full max-md:pointer-events-none'
-                }`}>
-                  
-                  {/* Mobile Header handle */}
-                  <div className="flex items-center justify-between pb-2 border-b border-gray-100 md:hidden">
-                    <div className="w-10 h-1 bg-gray-200 rounded-full mx-auto absolute left-1/2 -translate-x-1/2 top-2.5" />
-                    <span className="text-xs font-extrabold text-gray-800 uppercase tracking-wider">Resize Controls</span>
-                    <button onClick={() => setIsMobilePanelOpen(false)} className="p-1 rounded-full text-gray-400 hover:text-gray-600">
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  {/* Settings Card */}
-                  <div className="bg-white/80 backdrop-blur-xl rounded-[1.5rem] md:rounded-[2rem] md:shadow-xl md:shadow-blue-500/5 md:border md:border-white p-1 md:p-8">
-                    <div className="hidden md:flex items-center gap-2 mb-6">
-                      <Settings2 className="w-5 h-5 text-blue-600" />
-                      <h3 className="text-lg font-bold text-gray-900">Resize Settings</h3>
-                    </div>
-
-                    <div className="space-y-4 md:space-y-5">
-                      {/* Width Input */}
-                      <div>
-                        <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5 md:mb-2">Width</label>
-                        <div className="relative group">
-                          <input
-                            type="number"
-                            value={width}
-                            onChange={handleWidthChange}
-                            className="w-full pl-4 pr-12 py-3 md:py-3.5 bg-gray-50 border-2 border-gray-100 rounded-xl focus:ring-0 focus:border-blue-500 focus:bg-white text-gray-800 font-semibold transition-all outline-none text-sm md:text-base"
-                            placeholder="e.g. 1920"
-                          />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 group-focus-within:text-blue-500 transition-colors">PX</span>
-                        </div>
-                      </div>
-                      
-                      {/* Height Input */}
-                      <div>
-                        <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5 md:mb-2">Height</label>
-                        <div className="relative group">
-                          <input
-                            type="number"
-                            value={height}
-                            onChange={handleHeightChange}
-                            className="w-full pl-4 pr-12 py-3 md:py-3.5 bg-gray-50 border-2 border-gray-100 rounded-xl focus:ring-0 focus:border-blue-500 focus:bg-white text-gray-800 font-semibold transition-all outline-none text-sm md:text-base"
-                            placeholder="e.g. 1080"
-                          />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 group-focus-within:text-blue-500 transition-colors">PX</span>
-                        </div>
-                      </div>
-
-                      <div className="h-px bg-gray-100 my-1 md:my-2" />
-                      
-                      {/* Toggle Switch */}
-                      <label className="flex items-center justify-between cursor-pointer group py-1">
-                        <span className="text-xs md:text-sm font-bold text-gray-700 group-hover:text-blue-600 transition-colors">Maintain Aspect Ratio</span>
-                        <div className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-300 ${maintainAspect ? 'bg-blue-600 shadow-inner' : 'bg-gray-200'}`}>
-                          <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-300 ${maintainAspect ? 'translate-x-6' : 'translate-x-1'}`} />
-                          <input type="checkbox" className="sr-only" checked={maintainAspect} onChange={(e) => setMaintainAspect(e.target.checked)} />
-                        </div>
-                      </label>
-                    </div>
-
-                    {/* Primary Action Button */}
-                    <button
-                      onClick={resizeImage}
-                      className="mt-6 md:mt-8 w-full bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white py-3.5 md:py-4 rounded-xl font-bold shadow-lg shadow-blue-500/30 hover:shadow-blue-500/50 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 text-sm md:text-base"
-                    >
-                      <Maximize2 className="w-4 h-4 md:w-5 md:h-5" />
-                      Apply Resize
-                    </button>
-                  </div>
-
-                  {/* Download Card (Appears after resizing) */}
-                  {resizedImage && (
-                    <div className="bg-white/80 backdrop-blur-xl rounded-[1.5rem] md:rounded-[2rem] md:shadow-xl md:shadow-green-500/5 md:border md:border-white p-4 md:p-6 animate-in slide-in-from-bottom-4 fade-in duration-500">
-                      <div className="flex items-center justify-center gap-2 text-xs md:text-sm font-bold text-emerald-700 bg-emerald-50 py-2.5 md:py-3 rounded-xl mb-3 md:mb-4 border border-emerald-100">
-                        <CheckCircle className="w-4 h-4 md:w-5 md:h-5 text-emerald-500" />
-                        Image Resized Successfully!
-                      </div>
-                      <button
-                        onClick={downloadImage}
-                        className="w-full bg-gray-900 text-white py-3.5 md:py-4 rounded-xl font-bold shadow-lg shadow-gray-900/20 hover:shadow-gray-900/40 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 text-sm md:text-base"
-                      >
-                        <Download className="w-4 h-4 md:w-5 md:h-5 text-gray-300" />
-                        Download Image
-                      </button>
-                    </div>
+                {/* Live Dimensions & Size Bar */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                  <span className="font-mono font-bold text-gray-700 bg-slate-100 px-2.5 py-1 rounded-lg">
+                    {activeView === 'original'
+                      ? `${originalImage.origW} × ${originalImage.origH} px`
+                      : `${width || 0} × ${height || 0} px • ${format.toUpperCase()} (~${resizedKb} KB)`}
+                  </span>
+                  {activeScalePct && (
+                    <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
+                      {activeScalePct}% of original width
+                    </span>
                   )}
                 </div>
-
-                {/* Mobile Backdrop for Drawer */}
-                {isMobilePanelOpen && (
-                  <div 
-                    onClick={() => setIsMobilePanelOpen(false)} 
-                    className="fixed inset-0 bg-gray-900/40 backdrop-blur-xs z-30 md:hidden"
-                  />
-                )}
-
               </div>
-            )}
+
+              {/* Controls Panel (5/4 cols) */}
+              <div className="lg:col-span-5 xl:col-span-4 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-4 sm:p-5 space-y-4">
+                {/* Width & Height Inputs */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                      Dimensions (PX)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetDimensions}
+                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Reset ({originalImage.origW}×{originalImage.origH})
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">Width</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={8000}
+                        value={width}
+                        onChange={(e) => handleWidthChange(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-bold border border-gray-200 rounded-xl bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-blue-500/20"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={swapDimensions}
+                      title="Swap width & height"
+                      className="mt-5 p-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeftRight className="w-4 h-4" />
+                    </button>
+
+                    <div className="flex-1">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">Height</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={8000}
+                        value={height}
+                        onChange={(e) => handleHeightChange(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-bold border border-gray-200 rounded-xl bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-blue-500/20"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Aspect Lock & Fit Mode */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !lockAspect
+                        setLockAspect(next)
+                        if (next && width && originalImage) {
+                          const ratio = originalImage.origW / originalImage.origH
+                          setHeight(String(Math.max(1, Math.round(parseInt(width, 10) / ratio))))
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        lockAspect ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-white border-gray-200 text-gray-600'
+                      }`}
+                    >
+                      {lockAspect ? <Link2 className="w-3.5 h-3.5" /> : <Unlink2 className="w-3.5 h-3.5" />}
+                      <span>{lockAspect ? 'Ratio Locked' : 'Unlocked Ratio'}</span>
+                    </button>
+
+                    {!lockAspect && (
+                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setFitMode('cover')}
+                          className={`px-2.5 py-1 rounded-lg cursor-pointer ${fitMode === 'cover' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-500'}`}
+                        >
+                          Crop Fit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFitMode('stretch')}
+                          className={`px-2.5 py-1 rounded-lg cursor-pointer ${fitMode === 'stretch' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-500'}`}
+                        >
+                          Stretch
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quick % Scale */}
+                <div>
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-1.5">
+                    Quick Scale %
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {SCALE_PERCENTS.map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => applyScalePercent(pct)}
+                        className={`py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          activeScalePct === pct
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 1-Click Presets */}
+                <div>
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-1.5">
+                    Social & Standard Presets
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {SIZE_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyPreset(p)}
+                        className="p-2 rounded-xl border border-gray-200 bg-white hover:border-blue-300 hover:bg-blue-50/40 text-left transition-colors cursor-pointer"
+                      >
+                        <div className="text-xs font-bold text-gray-900 truncate">{p.label}</div>
+                        <div className="text-[10px] font-mono text-gray-400">
+                          {p.w}×{p.h} ({p.ratio})
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Output Format & Quality */}
+                <div className="pt-2 border-t border-gray-100 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                      Format
+                    </span>
+                    <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
+                      {FORMAT_OPTIONS.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setFormat(f.id)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                            format === f.id ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {format !== 'png' && (
+                    <div>
+                      <div className="flex justify-between text-xs font-bold text-gray-700 mb-1">
+                        <span>Quality</span>
+                        <span className="font-mono text-blue-600">{quality}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={30}
+                        max={100}
+                        value={quality}
+                        onChange={(e) => setQuality(Number(e.target.value))}
+                        className="w-full accent-blue-600"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={!resizedDataUrl}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download {format.toUpperCase()} (~{resizedKb} KB)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Concise Reference Table & Quick FAQs */}
+        <section className="bg-white/85 border-t border-slate-200/80 py-12 px-4 mt-6">
+          <div className="max-w-5xl mx-auto space-y-10">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900 mb-4 flex items-center gap-2">
+                <Layers className="w-5 h-5 text-blue-600" />
+                Popular Image Sizes Reference
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {SIZE_PRESETS.map((p) => (
+                  <div key={p.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                    <div className="text-xs font-extrabold text-slate-900">{p.label}</div>
+                    <div className="text-xs font-mono font-bold text-blue-600 mt-0.5">{p.w} × {p.h}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Ratio {p.ratio}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-900 mb-5 flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 text-blue-600" />
+                Frequently Asked Questions
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="space-y-1">
+                  <h4 className="text-xs font-bold text-slate-900">How do I avoid stretching when resizing to 1:1 or 16:9?</h4>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    When picking a preset or unlocking the aspect ratio, keep <strong>Crop Fit</strong> enabled so Uploadio center-crops cleanly instead of squishing the subject.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-xs font-bold text-slate-900">Which format gives the smallest file size?</h4>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Choose <strong>WEBP</strong> or <strong>JPG</strong> and adjust the Quality slider to preview the exact output KB size before downloading.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-
-        {/* ==================================================== */}
-        {/*           TECHNICAL SEO CONTENT SECTIONS            */}
-        {/* ==================================================== */}
-        <footer className="w-full bg-white/70 backdrop-blur-md border-t border-gray-200/80 mt-12 py-12 md:py-16 text-gray-800">
-          <div className="container mx-auto px-4 max-w-5xl space-y-16">
-            
-            {/* SECTION 1: HOW TO RESIZE AN IMAGE ONLINE */}
-            <section className="space-y-6">
-              <div className="text-center max-w-2xl mx-auto">
-                <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-                  How to Resize an Image Online
-                </h2>
-                <p className="text-xs md:text-sm text-gray-500 mt-2 font-medium">
-                  Follow these four quick steps to change your image dimensions in seconds without installing extra software.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-md shadow-gray-100/80 flex flex-col relative group">
-                  <span className="text-3xl font-black text-blue-100 group-hover:text-blue-500/20 transition-colors mb-2">01</span>
-                  <h3 className="text-sm font-bold text-gray-900 mb-1">Upload Your File</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Select or drag and drop your JPG, PNG, or supported image format directly into the canvas area.
-                  </p>
-                </div>
-
-                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-md shadow-gray-100/80 flex flex-col relative group">
-                  <span className="text-3xl font-black text-blue-100 group-hover:text-blue-500/20 transition-colors mb-2">02</span>
-                  <h3 className="text-sm font-bold text-gray-900 mb-1">Set Dimensions</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Enter your desired width or height in pixels. The opposing dimension adjusts automatically if locked.
-                  </p>
-                </div>
-
-                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-md shadow-gray-100/80 flex flex-col relative group">
-                  <span className="text-3xl font-black text-blue-100 group-hover:text-blue-500/20 transition-colors mb-2">03</span>
-                  <h3 className="text-sm font-bold text-gray-900 mb-1">Lock Proportions</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Keep 'Maintain Aspect Ratio' turned on to protect your graphics from squishing or stretching distortion.
-                  </p>
-                </div>
-
-                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-md shadow-gray-100/80 flex flex-col relative group">
-                  <span className="text-3xl font-black text-blue-100 group-hover:text-blue-500/20 transition-colors mb-2">04</span>
-                  <h3 className="text-sm font-bold text-gray-900 mb-1">Resize & Download</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Click 'Apply Resize' to generate your new image preview, then hit 'Download' to save the file to your device.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* SECTION 2: WHY USE OUR IMAGE RESIZER */}
-            <section className="space-y-6">
-              <div className="text-center max-w-2xl mx-auto">
-                <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-                  Why Use Our Online Image Resizer
-                </h2>
-                <p className="text-xs md:text-sm text-gray-500 mt-2 font-medium">
-                  Designed for creators, marketers, and developers who need fast, privacy-focused image resizing.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-                  <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center mb-4">
-                    <Zap className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-bold text-gray-900 mb-1.5">Instant High-Quality Output</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Utilizes hardware-accelerated HTML5 canvas smoothing to render clean, crisp images across any target dimension.
-                  </p>
-                </div>
-
-                <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-                  <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center mb-4">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-bold text-gray-900 mb-1.5">Client-Side Privacy</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Your photos are processed entirely inside your local browser memory. Files are never uploaded or stored on external servers.
-                  </p>
-                </div>
-
-                <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex flex-col">
-                  <div className="w-10 h-10 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center mb-4">
-                    <Layers className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-base font-bold text-gray-900 mb-1.5">Flexible Aspect Controls</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Seamlessly toggle aspect ratio locking to either maintain original geometry or force explicit width-and-height pixel limits.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* SECTION 3: RESIZE IMAGES WITHOUT LOSING QUALITY */}
-            <section className="bg-gradient-to-br from-blue-900 to-indigo-900 rounded-3xl p-6 md:p-10 text-white relative overflow-hidden shadow-xl">
-              <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 opacity-10 pointer-events-none">
-                <FileImage className="w-96 h-96" />
-              </div>
-              <div className="relative z-10 max-w-3xl space-y-4">
-                <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-                  Resize Images Without Losing Quality
-                </h2>
-                <p className="text-xs md:text-sm text-blue-100 leading-relaxed">
-                  Image scaling behavior varies depending on whether you are downsizing or upscaling your source asset. Downscaling an image reduces pixel count while maintaining high visual density, resulting in sharp, lightweight graphics perfect for websites and mobile applications.
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                  <div className="bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/10">
-                    <h3 className="text-xs font-bold text-blue-200 uppercase tracking-wider mb-1">Downscaling (Reducing Size)</h3>
-                    <p className="text-xs text-gray-200">
-                      High-quality bicubic canvas interpolation blends pixel density smoothly, producing clean visuals with smaller file sizes.
-                    </p>
-                  </div>
-                  <div className="bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/10">
-                    <h3 className="text-xs font-bold text-blue-200 uppercase tracking-wider mb-1">Upscaling (Enlarging Size)</h3>
-                    <p className="text-xs text-gray-200">
-                      Significantly inflating small source images duplicates existing pixel data, which can naturally introduce slight softness.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* SECTION 4: POPULAR IMAGE DIMENSIONS TABLE */}
-            <section className="space-y-6">
-              <div className="text-center max-w-2xl mx-auto">
-                <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-                  Popular Image Dimensions Guide
-                </h2>
-                <p className="text-xs md:text-sm text-gray-500 mt-2 font-medium">
-                  Use these standard pixel recommendations when preparing graphics for major web and social platforms.
-                </p>
-              </div>
-
-              <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
-                <table className="w-full text-left border-collapse text-xs md:text-sm">
-                  <thead>
-                    <tr className="bg-gray-50 border-b border-gray-200 text-gray-700">
-                      <th className="py-3.5 px-4 font-bold">Platform / Purpose</th>
-                      <th className="py-3.5 px-4 font-bold">Recommended Size (Pixels)</th>
-                      <th className="py-3.5 px-4 font-bold">Aspect Ratio</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-gray-600 font-medium">
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">Instagram Post (Square)</td>
-                      <td className="py-3 px-4 font-mono">1080 × 1080 px</td>
-                      <td className="py-3 px-4">1:1</td>
-                    </tr>
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">Instagram / TikTok Story</td>
-                      <td className="py-3 px-4 font-mono">1080 × 1920 px</td>
-                      <td className="py-3 px-4">9:16</td>
-                    </tr>
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">YouTube Video Thumbnail</td>
-                      <td className="py-3 px-4 font-mono">1280 × 720 px</td>
-                      <td className="py-3 px-4">16:9</td>
-                    </tr>
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">Facebook Cover Photo</td>
-                      <td className="py-3 px-4 font-mono">820 × 312 px</td>
-                      <td className="py-3 px-4">20.5:8</td>
-                    </tr>
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">Web Hero Banner</td>
-                      <td className="py-3 px-4 font-mono">1920 × 1080 px</td>
-                      <td className="py-3 px-4">16:9</td>
-                    </tr>
-                    <tr className="hover:bg-gray-50/50">
-                      <td className="py-3 px-4 font-semibold text-gray-900">Standard Blog Feature</td>
-                      <td className="py-3 px-4 font-mono">1200 × 630 px</td>
-                      <td className="py-3 px-4">1.91:1</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* SECTION 5: ACCESSIBLE FAQ SECTION */}
-            <section className="space-y-6">
-              <div className="text-center max-w-2xl mx-auto">
-                <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center justify-center gap-2">
-                  <HelpCircle className="w-6 h-6 text-blue-600" />
-                  Frequently Asked Questions
-                </h2>
-                <p className="text-xs md:text-sm text-gray-500 mt-2 font-medium">
-                  Answers to common questions regarding online image resizing, file formats, and aspect ratios.
-                </p>
-              </div>
-
-              <div className="space-y-3 max-w-3xl mx-auto">
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>How do I resize an image online?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    Upload your photo using the uploader, enter your target width or height in pixels, keep 'Maintain Aspect Ratio' turned on to preserve image geometry, and click 'Apply Resize' to generate and download your resized file.
-                  </p>
-                </details>
-
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>Can I resize an image to custom dimensions?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    Yes. You can specify any custom width and height in pixels. Disabling the aspect ratio lock allows independent width and height adjustments when needed.
-                  </p>
-                </details>
-
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>How do I resize an image without stretching it?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    Keep the 'Maintain Aspect Ratio' toggle active. When active, typing a new width automatically calculates the matching proportional height to keep your graphic looking natural.
-                  </p>
-                </details>
-
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>Are my files processed safely on my local device?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    Yes. Image resizing operations execute locally using HTML5 client-side web technologies inside your browser memory. Your images are never saved or stored on any server.
-                  </p>
-                </details>
-
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>Does resizing an image reduce its file size?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    In most cases, reducing an image's pixel dimensions lowers its total memory footprint because fewer pixels are stored in the output PNG bitmap.
-                  </p>
-                </details>
-
-                <details className="group bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 [&_summary::-webkit-details-marker]:hidden">
-                  <summary className="flex items-center justify-between font-bold text-gray-900 text-xs md:text-sm cursor-pointer select-none">
-                    <span>Is this image resizer free to use?</span>
-                    <span className="ml-2 text-gray-400 group-open:rotate-180 transition-transform">▼</span>
-                  </summary>
-                  <p className="mt-3 text-xs md:text-sm text-gray-500 leading-relaxed border-t border-gray-100 pt-3">
-                    Yes. The Smart Image Resizer tool is completely free with no user registration or daily limitations.
-                  </p>
-                </details>
-              </div>
-            </section>
-
-          </div>
-        </footer>
-
+        </section>
       </div>
     </>
   )
 }
 
-export default ImageResizer
+export default memo(ImageResizer)

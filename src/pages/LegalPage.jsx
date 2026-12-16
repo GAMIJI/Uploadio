@@ -5,7 +5,11 @@ import SEO from './SEO'
 const LegalPage = ({ title = "Privacy Policy", isTerms = false }) => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
-      <SEO title={`${title} - Pixora AI`} />
+      <SEO
+        title={`${title} - Uploadio`}
+        description={`Read Uploadio's ${title.toLowerCase()} regarding user privacy, browser-side processing, and service usage.`}
+        url={isTerms ? '/terms' : '/privacy-policy'}
+      />
       
       <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(#000 1px, transparent 1px)', backgroundSize: '16px 16px' }} />
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-blue-400/20 rounded-full blur-[100px] pointer-events-none -translate-y-1/2" />
@@ -26,7 +30,7 @@ const LegalPage = ({ title = "Privacy Policy", isTerms = false }) => {
         <div className="bg-white/80 backdrop-blur-xl rounded-[2rem] shadow-xl shadow-gray-200/50 border border-white p-8 md:p-12 animate-in fade-in zoom-in-95 duration-500 delay-100 prose prose-blue max-w-none text-gray-600">
           <h3 className="text-gray-900 font-bold text-xl mb-4">1. Introduction</h3>
           <p className="mb-6 leading-relaxed">
-            Welcome to Pixora AI. We respect your privacy and are committed to protecting your personal data. This policy will inform you as to how we look after your personal data when you visit our website and tell you about your privacy rights.
+            Welcome to Uploadio. We respect your privacy and are committed to protecting your personal data. This policy will inform you as to how we look after your personal data when you visit our website and tell you about your privacy rights.
           </p>
           
           <h3 className="text-gray-900 font-bold text-xl mb-4">2. The Data We Collect</h3>

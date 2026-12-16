@@ -1,34 +1,21 @@
 import React from 'react'
 import SEO from './SEO'
+import { generateBreadcrumbSchema } from '../seo/schemas'
 
 const Terms = () => {
-  const breadcrumbSchema = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [{
-      "@type": "ListItem",
-      "position": 1,
-      "name": "Home",
-      "item": "https://Uploadio.com"
-    }, {
-      "@type": "ListItem",
-      "position": 2,
-      "name": "Terms of Service",
-      "item": "https://Uploadio.com/terms"
-    }]
-  }
+  const breadcrumbSchema = generateBreadcrumbSchema([
+    { name: 'Home', url: '/' },
+    { name: 'Terms of Service', url: '/terms' },
+  ])
 
   return (
     <>
-      <SEO 
-        title="Terms of Service"
-        description="Read our terms of service to understand the rules and guidelines for using Pixora AI's image editing tools and services."
-        url="https://Uploadio.com/terms"
+      <SEO
+        title="Terms of Service - Uploadio"
+        description="Read our terms of service to understand the rules and guidelines for using Uploadio's image editing tools and services."
+        url="/terms"
+        structuredData={breadcrumbSchema}
       />
-      
-      <script type="application/ld+json">
-        {JSON.stringify(breadcrumbSchema)}
-      </script>
 
       <div className="container mx-auto px-4 py-20">
         <div className="max-w-4xl mx-auto">
@@ -43,12 +30,12 @@ const Terms = () => {
             <div className="bg-white rounded-xl shadow-lg p-8 space-y-6">
               <section>
                 <h2 className="text-2xl font-bold mb-4">1. Acceptance of Terms</h2>
-                <p>By accessing and using Pixora AI, you agree to be bound by these Terms of Service. If you do not agree, please do not use our service.</p>
+                <p>By accessing and using Uploadio, you agree to be bound by these Terms of Service. If you do not agree, please do not use our service.</p>
               </section>
 
               <section>
                 <h2 className="text-2xl font-bold mb-4">2. Description of Service</h2>
-                <p>Pixora AI provides AI-powered image editing tools including but not limited to passport photo generation, background removal, image resizing, compression, and format conversion.</p>
+                <p>Uploadio provides AI-powered image editing tools including but not limited to passport photo generation, background removal, image resizing, compression, and format conversion.</p>
               </section>
 
               <section>
@@ -70,7 +57,7 @@ const Terms = () => {
 
               <section>
                 <h2 className="text-2xl font-bold mb-4">5. Limitation of Liability</h2>
-                <p>Pixora AI is provided "as is" without warranties. We are not liable for any damages arising from your use of the service, including but not limited to data loss, image quality issues, or misuse of generated content.</p>
+                <p>Uploadio is provided "as is" without warranties. We are not liable for any damages arising from your use of the service, including but not limited to data loss, image quality issues, or misuse of generated content.</p>
               </section>
 
               <section>

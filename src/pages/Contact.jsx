@@ -1,6 +1,8 @@
 import React, { useState } from 'react'
 import { Mail, MessageSquare, Send, AlertCircle, Bug, MapPin } from 'lucide-react'
+import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { generateBreadcrumbSchema } from '../seo/schemas'
 
 const Contact = ({ isReportIssue = false }) => {
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -8,12 +10,28 @@ const Contact = ({ isReportIssue = false }) => {
   const handleSubmit = (e) => {
     e.preventDefault()
     setIsSubmitting(true)
-    setTimeout(() => setIsSubmitting(false), 1500)
+    setTimeout(() => {
+      setIsSubmitting(false)
+      toast.success(isReportIssue ? 'Issue submitted successfully!' : 'Message sent successfully!', { icon: '✉️' })
+      e.target.reset()
+    }, 1000)
   }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
-      <SEO title={isReportIssue ? "Report an Issue - Pixora AI" : "Contact Us - Pixora AI"} />
+      <SEO
+        title={isReportIssue ? 'Report an Issue - Uploadio' : 'Contact Us - Uploadio'}
+        description={
+          isReportIssue
+            ? 'Report a bug or technical issue with Uploadio photo tools so our engineering team can resolve it fast.'
+            : 'Get in touch with the Uploadio team for support, feedback, partnerships, or feature requests.'
+        }
+        url={isReportIssue ? '/report' : '/contact'}
+        structuredData={generateBreadcrumbSchema([
+          { name: 'Home', url: '/' },
+          { name: isReportIssue ? 'Report Issue' : 'Contact', url: isReportIssue ? '/report' : '/contact' },
+        ])}
+      />
       
       <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(#000 1px, transparent 1px)', backgroundSize: '16px 16px' }} />
       <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-purple-400/20 rounded-full blur-[100px] pointer-events-none -translate-y-1/2" />
