@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { trackEvent } from '../utils/analytics'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
@@ -219,6 +220,7 @@ const ImageResizer = () => {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    trackEvent('photo_downloaded', { tool: 'image_resizer', format })
     toast.success(`Downloaded ${width}×${height} ${format.toUpperCase()} (${resizedKb} KB)`, { icon: '🎉' })
   }
 

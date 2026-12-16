@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { trackEvent } from '../utils/analytics'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
@@ -320,6 +321,7 @@ const BackgroundRemover = () => {
         document.body.appendChild(link)
         link.click()
         document.body.removeChild(link)
+        trackEvent('photo_downloaded', { tool: 'background_remover', format })
         toast.success(`Downloaded ${format.toUpperCase()}!`, { id: toastId, icon: '🎉' })
       } catch {
         toast.error('Export failed. Please try again.', { id: toastId })

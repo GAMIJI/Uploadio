@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { trackEvent } from '../utils/analytics'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
@@ -173,6 +174,7 @@ const ImageConverter = () => {
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    trackEvent('photo_downloaded', { tool: 'image_converter', format: targetFormat })
     toast.success(`Downloaded ${targetFormat.toUpperCase()} (${formatBytes(convertedBytes)})`, { icon: '🎉' })
   }
 

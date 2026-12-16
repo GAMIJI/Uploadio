@@ -1,7 +1,8 @@
-import React, { lazy, Suspense } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import React, { lazy, Suspense, useEffect, useRef } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Layout from './layouts/Layout'
 import LoadingSpinner from './components/LoadingSpinner'
+import { trackPageView } from './utils/analytics'
 
 const LazyToaster = lazy(() =>
   import('react-hot-toast').then((mod) => ({ default: mod.Toaster }))
@@ -32,9 +33,25 @@ const MagicEraser = lazy(() => import('./pages/coming-soon/MagicEraser'))
 const AIUpscaler = lazy(() => import('./pages/coming-soon/AIUpscaler'))
 const BackgroundGenerator = lazy(() => import('./pages/coming-soon/BackgroundGenerator'))
 
+function RouteTracker() {
+  const location = useLocation()
+  const isFirstRender = useRef(true)
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    trackPageView(location.pathname + location.search)
+  }, [location.pathname, location.search])
+
+  return null
+}
+
 function App() {
   return (
     <>
+      <RouteTracker />
       <Suspense fallback={null}>
         <LazyToaster
           position="top-right"

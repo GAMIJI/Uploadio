@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useEffect, useRef, memo } from 'react';
+import { trackEvent } from '../utils/analytics';
 import { useDropzone } from 'react-dropzone';
 import { 
   Upload, 
@@ -98,6 +99,7 @@ const ImageUploader = ({
         }));
 
         onImageUpload(multiple ? filesWithPreviews : filesWithPreviews[0]);
+        trackEvent('photo_uploaded', { tool: window.location.pathname || '/' });
         toast.success('Photo ready!');
         setUploadState('idle');
       } catch (err) {

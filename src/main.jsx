@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { HelmetProvider } from 'react-helmet-async'
 import App from './App'
 import './index.css'
+import { initGA } from './utils/analytics'
 
 // Defer third-party analytics until first user interaction (or long post-load idle)
 // so cold initial page load, LCP, TBT, and unused-JS budgets stay clean.
@@ -22,12 +23,7 @@ const startAnalytics = () => {
       .catch(() => {})
   }
 
-  import('react-ga4')
-    .then(({ default: ReactGA }) => {
-      ReactGA.initialize('G-LXMJ8EGPZ4')
-      ReactGA.send('pageview')
-    })
-    .catch(() => {})
+  initGA(true)
 }
 
 if (typeof window !== 'undefined') {

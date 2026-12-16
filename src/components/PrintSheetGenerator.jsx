@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
+import { trackEvent } from '../utils/analytics';
 
 // Helper to draw images centered and with object-fit: cover, preventing distortion
 const drawImageCover = (ctx, img, dx, dy, dw, dh) => {
@@ -414,6 +415,7 @@ const PrintSheetGenerator = ({
         link.href = dataUrl;
         link.click();
       }
+      trackEvent('photo_downloaded', { tool: 'print_sheet', format });
       toast.success('Export complete!', { id: 'export' });
     } catch (e) {
       toast.error('Export failed.', { id: 'export' });

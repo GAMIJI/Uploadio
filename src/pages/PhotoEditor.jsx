@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import SEO from './SEO'
+import { trackEvent } from '../utils/analytics'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
@@ -391,6 +392,7 @@ const PhotoEditor = () => {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
 
       const kb = Math.max(1, Math.round(blob.size / 1024))
+      trackEvent('photo_downloaded', { tool: 'photo_editor', format })
       toast.success(`Saved ${format.toUpperCase()} (${kb} KB)`, { id: toastId, icon: '🎉' })
     } catch {
       toast.error('Export failed. Try again.', { id: toastId })

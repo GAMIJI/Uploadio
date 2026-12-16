@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SEO from '../pages/SEO';
+import { trackEvent } from '../utils/analytics';
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas';
 import { TipsModal } from '../components/passport/TipsModal';
 
@@ -799,6 +800,7 @@ export default function PassportPhotoMaker() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      trackEvent('photo_downloaded', { tool: 'passport_maker', format });
       toast.success(`Downloaded ${format.toUpperCase()} (${sizeKb} KB)`, { icon: '✅' });
     } catch {
       toast.error('Export failed. Please try again.');
@@ -821,6 +823,7 @@ export default function PassportPhotoMaker() {
             : { w: 35, h: 45 };
       doc.addImage(dataUrl, 'JPEG', 15, 15, sizeMm.w, sizeMm.h);
       doc.save(`uploadio-${activePreset.id}-${Date.now()}.pdf`);
+      trackEvent('photo_downloaded', { tool: 'passport_maker', format: 'pdf' });
       toast.success('PDF downloaded!', { icon: '📄' });
     } catch {
       toast.error('Failed to generate PDF.');
