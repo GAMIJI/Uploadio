@@ -292,15 +292,18 @@ const Home = () => {
             </span>
             {[
               { label: 'Signature <20 KB', to: '/signature-resizer' },
-              { label: 'ID Front + Back A4', to: '/id-pdf-maker' },
-              { label: 'Images to PDF', to: '/images-to-pdf' },
-              { label: 'Indian Passport 35×45', to: '/indian-passport-photo' },
+              { label: 'SSC Name+Date Photo', to: '/ssc-photo-resizer' },
+              { label: 'Aadhaar Front + Back', to: '/aadhaar-card-print' },
+              { label: 'JPG → PDF', to: '/jpg-to-pdf' },
+              { label: 'Resize in CM/MM', to: '/resize-image-in-cm' },
+              { label: 'White BG Passport', to: '/passport-photo-white-background' },
               { label: 'PAN Card Photo', to: '/pan-card-photo' },
+              { label: 'US 2×2" Visa', to: '/us-passport-photo' },
               { label: 'Compress <50 KB', to: '/compress-image-to-50kb' },
               { label: 'Compress <20 KB', to: '/compress-image-to-20kb' },
               { label: 'Magic Eraser', to: '/magic-eraser' },
               { label: '2X/4X Upscaler', to: '/ai-upscaler' },
-              { label: 'PNG → JPG', to: '/png-to-jpg' },
+              { label: 'Studio Backdrops', to: '/ai-background-generator' },
             ].map((item) => (
               <Link
                 key={item.to}
@@ -312,7 +315,7 @@ const Home = () => {
             ))}
           </div>
 
-          {/* Slim AI Labs Strip */}
+          {/* Live AI Labs Strip */}
           <Link
             to="/labs"
             className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 bg-gradient-to-r from-gray-900 via-purple-950 to-gray-900 text-white rounded-2xl px-5 py-4 shadow-md hover:opacity-95 transition-opacity"
@@ -322,8 +325,8 @@ const Home = () => {
                 <Rocket className="w-4 h-4 text-purple-300" />
               </div>
               <div>
-                <div className="text-sm font-extrabold">Uploadio AI Labs (Phase 2 Preview)</div>
-                <div className="text-xs text-gray-300">AI Headshots, Magic Eraser, 8K Upscaler & 3D Studios</div>
+                <div className="text-sm font-extrabold">Uploadio AI Labs — 3 Tools Live Now</div>
+                <div className="text-xs text-gray-300">Magic Eraser, 2X/4X Clarity Upscaler &amp; Studio Backdrops</div>
               </div>
             </div>
             <span className="text-xs font-bold bg-white text-gray-950 px-4 py-2 rounded-xl inline-flex items-center gap-1.5 shrink-0">

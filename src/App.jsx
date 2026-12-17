@@ -66,6 +66,11 @@ const ROUTE_LABELS = {
   '/png-to-jpg': 'Loading PNG to JPG Converter...',
   '/webp-to-jpg': 'Loading WEBP to JPG Converter...',
   '/jpg-to-webp': 'Loading JPG to WEBP Converter...',
+  '/ssc-photo-resizer': 'Loading SSC Photo Resizer...',
+  '/aadhaar-card-print': 'Loading Aadhaar Print Studio...',
+  '/jpg-to-pdf': 'Loading JPG to PDF Converter...',
+  '/resize-image-in-cm': 'Loading CM & MM Photo Resizer...',
+  '/passport-photo-white-background': 'Loading White BG Passport Maker...',
 }
 
 const getRouteLabel = (pathname) => {
@@ -259,6 +264,66 @@ function App() {
                   seoTitle="Free JPG to WEBP Converter Online (Faster Web Images) | Uploadio"
                   seoDescription="Convert JPG images to lightweight modern WEBP format in your browser for faster websites and smaller storage."
                   seoUrl="/jpg-to-webp"
+                />
+              }
+            />
+            <Route
+              path="/ssc-photo-resizer"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="ssc-exam"
+                  pageHeading="SSC, UPSC & NEET Photo Maker (Name + Date, <50 KB)"
+                  seoTitle="SSC Photo Maker with Name & Date (<50 KB) — Free Online | Uploadio"
+                  seoDescription="Make SSC, UPSC, and NEET exam photos (35×45 mm) with automatic Name & Date strip, white background, and <50 KB JPG export in browser."
+                  seoUrl="/ssc-photo-resizer"
+                />
+              }
+            />
+            <Route
+              path="/aadhaar-card-print"
+              element={
+                <IdPdfMaker
+                  initialTab="id"
+                  pageHeading="Aadhaar & PAN Card Front-Back A4 Print Maker"
+                  seoTitle="Combine Aadhaar Card Front & Back on 1 A4 Page PDF Free | Uploadio"
+                  seoDescription="Merge Aadhaar, PAN, or Voter ID front and back sides cleanly onto one printable A4 PDF or JPG at crisp CR80 scale — 100% offline."
+                  seoUrl="/aadhaar-card-print"
+                />
+              }
+            />
+            <Route
+              path="/jpg-to-pdf"
+              element={
+                <IdPdfMaker
+                  initialTab="pdf"
+                  pageHeading="JPG & PNG to PDF Converter (<200 KB Friendly)"
+                  seoTitle="Free JPG to PDF Converter Online (Merge & Compress) | Uploadio"
+                  seoDescription="Combine JPG and PNG images, mark sheets, and documents into one compressed A4 PDF privately in your browser."
+                  seoUrl="/jpg-to-pdf"
+                />
+              }
+            />
+            <Route
+              path="/resize-image-in-cm"
+              element={
+                <ImageResizer
+                  defaultUnit="cm"
+                  pageHeading="Resize Image in CM & MM (300 DPI)"
+                  seoTitle="Resize Image in CM & MM Online Free (300 DPI + KB Lock) | Uploadio"
+                  seoDescription="Resize any photo to exact centimeters (cm) or millimeters (mm) at 300 DPI and lock max KB size (<20 KB / <50 KB) for online forms."
+                  seoUrl="/resize-image-in-cm"
+                />
+              }
+            />
+            <Route
+              path="/passport-photo-white-background"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="in-passport"
+                  pageHeading="Passport Photo White Background Maker"
+                  seoTitle="Free Passport Photo White Background Maker Online | Uploadio"
+                  seoDescription="Turn any selfie or room photo into a pure white background passport photo in 1 click using browser AI — free with zero watermarks."
+                  seoUrl="/passport-photo-white-background"
                 />
               }
             />

@@ -108,5 +108,54 @@ export const blogPostsData = [
       { type: "h2", text: "4. Incorrect Cropping" },
       { type: "p", text: "Upload your raw photo to Uploadio and use our biometric oval alignment guide to get millimeter-perfect framing before saving." }
     ]
+  },
+  {
+    slug: "aadhaar-pan-front-back-a4-print",
+    title: "How to Print Aadhaar & PAN Card Front and Back on One A4 Sheet",
+    tag: "India ID",
+    date: "Dec 17, 2026",
+    imgUrl: "https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&q=80&w=1200&h=600",
+    readTime: "3 min read",
+    ctaPath: "/aadhaar-card-print",
+    ctaLabel: "Open Aadhaar Front+Back Merger",
+    content: [
+      { type: "p", text: "Visiting a print shop just to merge both sides of your Aadhaar, PAN, Voter ID, or Driving Licence onto one A4 sheet wastes time and exposes sensitive ID images on shared computers." },
+      { type: "h2", text: "1. Align Both Sides to Standard CR80 Size" },
+      { type: "p", text: "Upload your front and back photos inside Uploadio's ID Card Merger. Switch between Stacked or Side-by-Side layout, rotate sideways scans, and turn on dotted cut borders or Xerox B&W mode." },
+      { type: "h2", text: "2. Export Ready-to-Print A4 PDF" },
+      { type: "p", text: "Click Download Print-Ready A4 PDF to generate a sharp A4 file directly inside your browser—nothing ever leaves your device." }
+    ]
+  },
+  {
+    slug: "resize-photo-in-cm-and-kb",
+    title: "How to Resize Photos in CM & MM (300 DPI) Under 50 KB for Forms",
+    tag: "Guides",
+    date: "Dec 17, 2026",
+    imgUrl: "https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&q=80&w=1200&h=600",
+    readTime: "3 min read",
+    ctaPath: "/resize-image-in-cm",
+    ctaLabel: "Open CM & MM Photo Resizer",
+    content: [
+      { type: "p", text: "Indian application portals frequently specify photo dimensions in centimeters (like 3.5 cm × 4.5 cm or 3.5 cm × 2.5 cm) alongside strict file-size caps under 50 KB or 20 KB." },
+      { type: "h2", text: "Automatic 300 DPI Conversion" },
+      { type: "p", text: "Switch the unit selector to CM or MM in Uploadio's Smart Image Resizer and enter your exact dimensions. Uploadio converts centimeters to 300 DPI pixels automatically." },
+      { type: "h2", text: "Lock Max KB Together with Dimensions" },
+      { type: "p", text: "Select <20 KB or <50 KB in the Max File Size Lock bar so your output satisfies both pixel/centimeter rules and portal upload limits in a single download." }
+    ]
+  },
+  {
+    slug: "convert-images-to-pdf-under-200kb",
+    title: "How to Combine Mark Sheets & JPG Photos Into a PDF Under 200 KB",
+    tag: "Productivity",
+    date: "Dec 17, 2026",
+    imgUrl: "https://images.unsplash.com/photo-1586281380349-632531db7ed4?auto=format&fit=crop&q=80&w=1200&h=600",
+    readTime: "3 min read",
+    ctaPath: "/jpg-to-pdf",
+    ctaLabel: "Open JPG to PDF Maker",
+    content: [
+      { type: "p", text: "College admissions, scholarship portals, and job applications often ask for all mark sheets and ID proofs bundled inside one PDF under 200 KB or 500 KB." },
+      { type: "h2", text: "Bundle, Reorder & Compress Privately" },
+      { type: "p", text: "Open Uploadio's Images to PDF Maker, select up to 30 photos, rotate any sideways scans, reorder pages, and choose the Compact (<200 KB Friendly) preset before exporting." }
+    ]
   }
 ];

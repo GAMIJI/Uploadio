@@ -147,11 +147,17 @@ const resizeImageCore = async (sourceImg, { targetW, targetH, format, quality, f
   }
 }
 
-const ImageResizer = () => {
+const ImageResizer = ({
+  defaultUnit = 'px',
+  pageHeading = 'Smart Image Resizer',
+  seoTitle = 'Smart Image Resizer — Resize PX, CM, MM, Inches & Batch Online',
+  seoDescription = 'Resize single or batch images in px, cm, mm, or inches at 300 DPI. Lock max KB size (<20 KB, <50 KB) and convert JPG, PNG, or WEBP free in browser.',
+  seoUrl = '/image-resizer',
+} = {}) => {
   const [originalImage, setOriginalImage] = useState(null)
   const [batchItems, setBatchItems] = useState([]) // [{ id, name, preview, img, origW, origH, origBytes, resizedUrl, resizedBytes, outW, outH, ext }]
 
-  const [unit, setUnit] = useState('px')
+  const [unit, setUnit] = useState(defaultUnit)
   const [width, setWidth] = useState('')
   const [height, setHeight] = useState('')
   const [lockAspect, setLockAspect] = useState(true)
@@ -509,22 +515,22 @@ const ImageResizer = () => {
 
   const structuredData = [
     generateWebApplicationSchema(
-      'Uploadio Smart Image Resizer',
-      '/image-resizer',
-      'Resize single or batch JPG, PNG, and WEBP images by px, cm, mm, or inches (300 DPI) with optional target max KB size lock.'
+      pageHeading,
+      seoUrl,
+      seoDescription
     ),
     generateBreadcrumbSchema([
       { name: 'Home', url: '/' },
-      { name: 'Image Resizer', url: '/image-resizer' },
+      { name: pageHeading, url: seoUrl },
     ]),
   ]
 
   return (
     <>
       <SEO
-        title="Smart Image Resizer — Resize PX, CM, MM, Inches & Batch Online"
-        description="Resize single or batch images in px, cm, mm, or inches at 300 DPI. Lock max KB size (<20 KB, <50 KB) and convert JPG, PNG, or WEBP free in browser."
-        url="/image-resizer"
+        title={seoTitle}
+        description={seoDescription}
+        url={seoUrl}
         structuredData={structuredData}
       />
 
@@ -535,7 +541,7 @@ const ImageResizer = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-xl px-4 py-3 rounded-2xl border border-white shadow-sm">
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-                  Smart Image Resizer
+                  {pageHeading}
                 </h1>
                 <span className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-blue-800">
                   <Lock className="w-3 h-3 text-emerald-600" />

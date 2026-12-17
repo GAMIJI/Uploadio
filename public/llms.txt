@@ -1,20 +1,28 @@
 # Uploadio
 
-> Free, 100% browser-based, ad-free AI Photo Studio for official passport photos, exam signatures, background removal, image compression, resizing, and format conversion (`https://uploadio.in`).
+> Free, 100% browser-based, ad-free AI Photo Studio for official passport photos, exam signatures, ID card A4 sheets, PDF merging, background removal, image compression, resizing, and format conversion (`https://uploadio.in`).
 
-All processing runs locally inside the user's browser using HTML5 Canvas and client-side WebAssembly—photos never leave the device and carry zero watermarks.
+All processing runs locally inside the user's browser using HTML5 Canvas, jsPDF, and client-side WebAssembly AI—photos never leave the device and carry zero watermarks.
 
 ## Core Tools
 
-- [Passport Photo Studio](https://uploadio.in/passport-photo-maker): Crop to 150+ country specs, remove background to white, compress under 50 KB, and generate 4×6" or A4 print sheets.
+- [Passport Photo Studio](https://uploadio.in/passport-photo-maker): AI face auto-centering, 150+ country specs, 1-click white background, <50 KB limit, and 4×6" or A4 print sheets.
 - [AI Background Remover](https://uploadio.in/background-remover): Instant transparent PNG cutout with custom gradients and brush refinement.
-- [ID Card & PDF Maker](https://uploadio.in/id-pdf-maker): Merge ID front & back onto A4 or bundle multiple images into a compact PDF.
-- [Smart Image Resizer](https://uploadio.in/image-resizer): Pixel, percentage, and social presets with smart cover-crop.
+- [ID Card & PDF Maker](https://uploadio.in/id-pdf-maker): Merge Aadhaar/PAN front & back onto one printable A4 PDF or bundle up to 30 images into a compact PDF.
+- [Smart Image Resizer](https://uploadio.in/image-resizer): Single & batch resizing in PX, CM, MM, or IN (300 DPI) with optional max KB size lock.
 - [Smart Image Compressor](https://uploadio.in/image-compressor): Single and batch compression (up to 20 images) with exact KB limits (<20 KB, <50 KB, <100 KB).
 - [Universal Image Converter](https://uploadio.in/image-converter): Convert single or batch images seamlessly between JPG, PNG, and WEBP.
+- [Magic Eraser](https://uploadio.in/magic-eraser): Brush over date stamps, blemishes, wires, or spots to heal cleanly in browser.
+- [2X / 4X Clarity Upscaler](https://uploadio.in/ai-upscaler): Progressive resolution enhancement with detail sharpening and before/after split preview.
+- [Studio Backdrop Swap](https://uploadio.in/ai-background-generator): Replace portrait backgrounds with studio gradients or custom scenes.
 
 ## Specialized Presets & Shortcuts
 
+- [SSC Photo & Signature Maker](https://uploadio.in/ssc-photo-resizer): 35×45 mm with Name & Date banner (<50 KB).
+- [Aadhaar Front & Back A4 Print](https://uploadio.in/aadhaar-card-print): Combine Aadhaar/PAN front & back on 1 A4 PDF.
+- [JPG to PDF Converter](https://uploadio.in/jpg-to-pdf): Merge photos and mark sheets into a compressed PDF.
+- [Resize Image in CM & MM](https://uploadio.in/resize-image-in-cm): Exact centimeter sizing at 300 DPI with KB lock.
+- [Passport Photo White Background](https://uploadio.in/passport-photo-white-background): 1-click pure white passport background.
 - [Exam & PAN Signature Resizer](https://uploadio.in/signature-resizer): Draw or clean signatures under 20 KB.
 - [Indian Passport Photo Maker](https://uploadio.in/indian-passport-photo): 35×45 mm preset with white backdrop.
 - [PAN Card Photo Resizer](https://uploadio.in/pan-card-photo): NSDL & UTIITSL compliant sizing.
