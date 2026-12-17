@@ -5,6 +5,9 @@ import { HelmetProvider } from 'react-helmet-async'
 import App from './App'
 import './index.css'
 import { initGA } from './utils/analytics'
+import { registerPWA } from './utils/pwaInstall'
+
+registerPWA()
 
 // Defer third-party analytics until first user interaction (or long post-load idle)
 // so cold initial page load, LCP, TBT, and unused-JS budgets stay clean.

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, memo } from 'react'
 import { Link } from 'react-router-dom'
-import { Mail, ArrowUp, Send, Globe, CheckCircle2 } from 'lucide-react'
+import { Mail, ArrowUp, Send, Globe, CheckCircle2, Download } from 'lucide-react'
+import { usePwaInstall } from '../utils/pwaInstall'
 
 const FOOTER_COLUMNS = [
   {
@@ -49,6 +50,7 @@ const Footer = () => {
   const [showScrollTop, setShowScrollTop] = useState(false)
   const [email, setEmail] = useState('')
   const [subscribed, setSubscribed] = useState(false)
+  const { canInstall, isInstalled, promptInstall } = usePwaInstall()
   const currentYear = new Date().getFullYear()
 
   useEffect(() => {
@@ -163,12 +165,32 @@ const Footer = () => {
               </Link>
             </div>
 
-            <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-3 py-1 rounded-full">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-              </span>
-              <span>All Systems Operational</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-3 py-1 rounded-full">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                </span>
+                <span>All Systems Operational</span>
+              </div>
+
+              {canInstall && !isInstalled && (
+                <button
+                  type="button"
+                  onClick={promptInstall}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3 py-1 rounded-full transition-colors cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Install Uploadio App</span>
+                </button>
+              )}
+
+              {isInstalled && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1 rounded-full">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Offline App Installed</span>
+                </span>
+              )}
             </div>
           </div>
 

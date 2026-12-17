@@ -2,8 +2,9 @@ import React, { memo, useState, useEffect, useCallback, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   Menu, X, ChevronDown, Sparkles, Home, Image as ImageIcon,
-  Crop, RefreshCw, Layers, Zap, ArrowRight, Rocket, FileText
+  Crop, RefreshCw, Layers, Zap, ArrowRight, Rocket, FileText, Download
 } from 'lucide-react'
+import { usePwaInstall } from '../utils/pwaInstall'
 
 const PRIMARY_NAV = [
   { path: '/', label: 'Home', icon: Home, exact: true },
@@ -50,6 +51,7 @@ const Header = () => {
   const [isOpen, setIsOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const { canInstall, isInstalled, promptInstall } = usePwaInstall()
   const location = useLocation()
 
   const headerRef = useRef(null)
@@ -378,6 +380,23 @@ const Header = () => {
                 </span>
                 <ArrowRight className="w-4 h-4 text-purple-600" />
               </Link>
+
+              {canInstall && !isInstalled && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await promptInstall()
+                    closeAll()
+                  }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md cursor-pointer"
+                >
+                  <span className="text-xs font-extrabold flex items-center gap-2">
+                    <Download className="w-4 h-4" />
+                    <span>Install Uploadio App (Works Offline)</span>
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
           )}
         </div>
