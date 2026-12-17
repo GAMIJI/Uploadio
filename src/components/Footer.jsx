@@ -7,20 +7,21 @@ const FOOTER_COLUMNS = [
     title: 'Tools',
     links: [
       { name: 'Passport Studio', path: '/passport-photo-maker' },
+      { name: 'Signature Resizer', path: '/signature-resizer' },
       { name: 'Background Remover', path: '/background-remover' },
-      { name: 'Photo Editor', path: '/photo-editor' },
       { name: 'Image Resizer', path: '/image-resizer' },
       { name: 'Image Compressor', path: '/image-compressor' },
       { name: 'Image Converter', path: '/image-converter' },
+      { name: 'ID Card & PDF Maker', path: '/id-pdf-maker' },
     ],
   },
   {
     title: 'AI Labs',
     links: [
       { name: 'AI Headshots', path: '/ai-headshots', badge: 'Beta' },
-      { name: 'Magic Eraser', path: '/magic-eraser', badge: 'Soon' },
-      { name: '8K Upscaler', path: '/ai-upscaler', badge: 'Soon' },
-      { name: '3D Studios', path: '/ai-background-generator', badge: 'Soon' },
+      { name: 'Magic Eraser', path: '/magic-eraser', badge: 'Live' },
+      { name: '2X/4X Upscaler', path: '/ai-upscaler', badge: 'Live' },
+      { name: 'Studio Backdrops', path: '/ai-background-generator', badge: 'Live' },
       { name: 'Labs Roadmap', path: '/labs', badge: 'New' },
     ],
   },
@@ -138,7 +139,7 @@ const Footer = () => {
 
             <div className="flex items-center gap-2">
               <a
-                href="mailto:hello@uploadio.com"
+                href="mailto:hello@uploadio.in"
                 aria-label="Email Uploadio"
                 className="w-8 h-8 rounded-full border border-gray-200 bg-white hover:bg-purple-50 hover:text-purple-600 hover:border-purple-200 flex items-center justify-center text-gray-500 transition-colors"
               >

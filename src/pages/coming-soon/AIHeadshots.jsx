@@ -70,7 +70,7 @@ export default function AIHeadshots() {
   const [expandedFaq, setExpandedFaq] = useState(null);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-50 via-indigo-50/20 to-white font-sans text-gray-800 pt-24 pb-20 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-gray-50 via-indigo-50/20 to-white font-sans text-gray-800 pt-6 sm:pt-10 pb-20 relative overflow-hidden">
       <SEO
         title="AI Headshot Studio - Studio-Quality Portraits Online | Uploadio"
         description="Turn everyday selfies into photorealistic executive, corporate, and LinkedIn business headshots with AI. Join the early-access waitlist."

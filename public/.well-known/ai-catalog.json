@@ -1,0 +1,15 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:uploadio:llms-txt",
+      "type": "text/markdown",
+      "url": "https://uploadio.in/llms.txt"
+    },
+    {
+      "identifier": "urn:uploadio:sitemap",
+      "type": "application/xml",
+      "url": "https://uploadio.in/sitemap.xml"
+    }
+  ]
+}

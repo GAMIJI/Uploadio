@@ -2,7 +2,7 @@ import React, { memo, useState, useEffect, useCallback, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   Menu, X, ChevronDown, Sparkles, Home, Image as ImageIcon,
-  Crop, RefreshCw, Layers, Zap, ArrowRight, Sliders, Rocket
+  Crop, RefreshCw, Layers, Zap, ArrowRight, Rocket, FileText
 } from 'lucide-react'
 
 const PRIMARY_NAV = [
@@ -37,12 +37,12 @@ const TOOLS_DROPDOWN = [
     badge: 'New'
   },
   {
-    path: '/photo-editor',
-    label: 'Photo Editor',
-    description: 'Filters, lighting & captions',
-    icon: Sliders,
-    gradient: 'from-purple-500 to-pink-600',
-    badge: 'Pro'
+    path: '/id-pdf-maker',
+    label: 'ID & PDF Maker',
+    description: 'Merge ID front+back & PDF',
+    icon: FileText,
+    gradient: 'from-indigo-500 to-blue-700',
+    badge: 'New'
   }
 ]
 

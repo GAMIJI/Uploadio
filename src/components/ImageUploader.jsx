@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect, useRef, memo } from 'react';
+import React, { useCallback, useState, useEffect, useRef, memo, lazy, Suspense } from 'react';
 import { trackEvent } from '../utils/analytics';
 import { useDropzone } from 'react-dropzone';
 import { 
@@ -6,15 +6,15 @@ import {
   Image as ImageIcon, 
   AlertCircle, 
   RefreshCw, 
-  Sparkles, 
   FileType, 
   Loader2,
-  CheckCircle2,
-  ShieldCheck,
   Zap,
-  ArrowUpRight
+  ArrowUpRight,
+  Camera
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const CameraModal = lazy(() => import('./CameraModal'));
 
 // Theme configuration mapping for multi-page tool consistency
 const THEME_STYLES = {
@@ -54,6 +54,7 @@ const ImageUploader = ({
 }) => {
   const [uploadState, setUploadState] = useState('idle'); // 'idle' | 'loading' | 'error'
   const [errorMessage, setErrorMessage] = useState('');
+  const [showCamera, setShowCamera] = useState(false);
   
   const timerRef = useRef(null);
   const currentTheme = THEME_STYLES[theme] || THEME_STYLES.blue;
@@ -64,6 +65,44 @@ const ImageUploader = ({
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);
+
+  // Global Ctrl+V clipboard paste support while uploader is active
+  useEffect(() => {
+    const handlePaste = (e) => {
+      if (uploadState === 'loading') return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (!blob) continue;
+          if (blob.size > 20 * 1024 * 1024) {
+            toast.error('Pasted image must be under 20MB.');
+            return;
+          }
+          const ext = item.type.split('/')[1] || 'png';
+          const file = new File([blob], `pasted-photo-${Date.now()}.${ext}`, { type: item.type });
+          const payload = { file, preview: URL.createObjectURL(file) };
+          onImageUpload(multiple ? [payload] : payload);
+          trackEvent('photo_uploaded', { tool: window.location.pathname || '/', source: 'paste' });
+          toast.success('Photo pasted from clipboard!', { icon: '📋' });
+          e.preventDefault();
+          return;
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [onImageUpload, multiple, uploadState]);
+
+  const handleCameraCapture = useCallback(
+    (payload) => {
+      onImageUpload(multiple ? [payload] : payload);
+      trackEvent('photo_uploaded', { tool: window.location.pathname || '/', source: 'camera' });
+      toast.success('Photo captured!', { icon: '📸' });
+    },
+    [onImageUpload, multiple]
+  );
 
   const resetUploader = useCallback((e) => {
     if (e) e.stopPropagation();
@@ -222,26 +261,37 @@ const ImageUploader = ({
           {isDragActive ? 'Drop your photo here!' : 'Upload a photo'}
         </h3>
         <p className={`text-xs sm:text-sm font-medium text-gray-500 max-w-xs sm:max-w-sm leading-relaxed ${compact ? 'mb-4' : 'mb-6'}`}>
-          Drag and drop your file here, or click anywhere to open your browser storage.
+          Drag &amp; drop, click to browse, press <kbd className="px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-100 border border-gray-200 rounded text-gray-700">Ctrl+V</kbd> to paste, or use camera.
         </p>
 
-        {/* Action Button */}
-        <div className={`${compact ? 'mb-4' : 'mb-6'} pointer-events-none relative inline-block`}>
-          {/* Animated Glow behind main CTA */}
-          <div className={`absolute inset-0 bg-gradient-to-r ${currentTheme.button} rounded-xl blur-md opacity-40 group-hover:opacity-75 transition-opacity duration-300 animate-pulse`} />
-          
-          <span className={`relative overflow-hidden inline-flex items-center justify-center gap-2 px-6 sm:px-8 py-3.5 bg-gradient-to-r ${currentTheme.button} text-white rounded-xl text-xs sm:text-sm font-extrabold shadow-lg transition-transform duration-300 group-hover:scale-[1.03]`}>
-            {/* Glossy Shimmer Animation */}
-            <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent group-hover:animate-[shimmer_1.5s_infinite] -skew-x-12" />
+        {/* Action Buttons */}
+        <div className={`${compact ? 'mb-4' : 'mb-6'} flex flex-wrap items-center justify-center gap-2.5`}>
+          <div className="pointer-events-none relative inline-block">
+            <div className={`absolute inset-0 bg-gradient-to-r ${currentTheme.button} rounded-xl blur-md opacity-40 group-hover:opacity-75 transition-opacity duration-300 animate-pulse`} />
             
-            <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5 transition-transform duration-300 group-hover:rotate-6" />
-            <span className="relative z-10 tracking-wide">Select Photo</span>
-            <ArrowUpRight className="w-4 h-4 opacity-75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-          </span>
+            <span className={`relative overflow-hidden inline-flex items-center justify-center gap-2 px-5 sm:px-7 py-3 bg-gradient-to-r ${currentTheme.button} text-white rounded-xl text-xs sm:text-sm font-extrabold shadow-lg transition-transform duration-300 group-hover:scale-[1.03]`}>
+              <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent group-hover:animate-[shimmer_1.5s_infinite] -skew-x-12" />
+              <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5 transition-transform duration-300 group-hover:rotate-6" />
+              <span className="relative z-10 tracking-wide">Select Photo</span>
+              <ArrowUpRight className="w-4 h-4 opacity-75 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowCamera(true);
+            }}
+            className="relative z-10 inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-white hover:bg-slate-50 border border-gray-200/90 text-gray-800 text-xs sm:text-sm font-extrabold shadow-sm hover:shadow transition-all cursor-pointer"
+          >
+            <Camera className="w-4 h-4 text-purple-600" />
+            <span>Take Selfie</span>
+          </button>
         </div>
 
         {/* File Format Specifications Badge Bar */}
-        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 pt-5 border-t border-gray-100 w-full max-w-xs sm:max-w-sm">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 pt-4 border-t border-gray-100 w-full max-w-xs sm:max-w-sm">
           <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold text-gray-400 uppercase tracking-wider">
             <FileType className="w-3.5 h-3.5 text-gray-400" />
             <span>JPG, PNG, WEBP, HEIC</span>
@@ -254,6 +304,16 @@ const ImageUploader = ({
         </div>
 
       </div>
+
+      {showCamera && (
+        <Suspense fallback={null}>
+          <CameraModal
+            isOpen={showCamera}
+            onClose={() => setShowCamera(false)}
+            onCapture={handleCameraCapture}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

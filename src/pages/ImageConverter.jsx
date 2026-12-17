@@ -6,44 +6,49 @@ import {
 import toast from 'react-hot-toast'
 import SEO from './SEO'
 import { trackEvent } from '../utils/analytics'
+import { useToolIntegration } from '../utils/useToolIntegration'
+import PostActionBar from '../components/common/PostActionBar'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
+import {
+  FORMAT_META,
+  convertImageElement,
+  downloadBlobUrl,
+  formatFileBytes as formatBytes,
+  loadImageElement as loadImage,
+} from '../utils/imageProcessing'
 
-const FORMAT_OPTIONS = [
-  { id: 'jpg', label: 'JPG', mime: 'image/jpeg', badge: 'Smallest photo' },
-  { id: 'png', label: 'PNG', mime: 'image/png', badge: 'Lossless + Alpha' },
-  { id: 'webp', label: 'WEBP', mime: 'image/webp', badge: 'Modern Web' },
-]
+const FORMAT_OPTIONS = [FORMAT_META.jpg, FORMAT_META.png, FORMAT_META.webp]
 
-const formatBytes = (bytes) => {
-  if (!bytes || bytes <= 0) return '0 KB'
-  if (bytes < 1024) return `${bytes} B`
-  const kb = bytes / 1024
-  if (kb < 1024) return `${kb.toFixed(1)} KB`
-  return `${(kb / 1024).toFixed(2)} MB`
-}
-
-const loadImage = (src) =>
-  new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Image decode failed'))
-    img.src = src
-  })
-
-const ImageConverter = () => {
-  const [originalImage, setOriginalImage] = useState(null) // { preview, img, origW, origH, origBytes, origFmt }
+const ImageConverter = ({
+  defaultTargetFormat = null,
+  pageHeading = 'Universal Image Converter',
+  seoTitle = 'Universal Image Converter — Convert JPG, PNG & WEBP Online',
+  seoDescription = 'Convert images seamlessly between PNG, JPG, and WEBP directly in your browser. Zero uploads, batch conversion, and instant downloads.',
+  seoUrl = '/image-converter',
+} = {}) => {
+  const [originalImage, setOriginalImage] = useState(null)
   const [convertedUrl, setConvertedUrl] = useState(null)
   const [convertedBytes, setConvertedBytes] = useState(0)
 
-  const [targetFormat, setTargetFormat] = useState('png')
+  const [batchItems, setBatchItems] = useState([])
+
+  const [targetFormat, setTargetFormat] = useState(defaultTargetFormat || 'png')
   const [quality, setQuality] = useState(92)
   const [jpgFillColor, setJpgFillColor] = useState('#FFFFFF')
-  const [activeView, setActiveView] = useState('converted') // 'converted' | 'original'
+  const [activeView, setActiveView] = useState('converted')
   const [isProcessing, setIsProcessing] = useState(false)
 
   const convertedUrlRef = useRef(null)
+  const batchRef = useRef([])
+
+  useEffect(() => {
+    if (defaultTargetFormat) setTargetFormat(defaultTargetFormat)
+  }, [defaultTargetFormat])
+
+  useEffect(() => {
+    batchRef.current = batchItems
+  }, [batchItems])
 
   const revokeConverted = useCallback(() => {
     if (convertedUrlRef.current) {
@@ -52,47 +57,37 @@ const ImageConverter = () => {
     }
   }, [])
 
+  const revokeBatch = useCallback((items) => {
+    items.forEach((it) => {
+      if (it.preview?.startsWith('blob:')) URL.revokeObjectURL(it.preview)
+      if (it.convertedUrl?.startsWith('blob:')) URL.revokeObjectURL(it.convertedUrl)
+    })
+  }, [])
+
   useEffect(() => {
     return () => {
       revokeConverted()
+      revokeBatch(batchRef.current)
       if (originalImage?.preview?.startsWith('blob:')) {
         URL.revokeObjectURL(originalImage.preview)
       }
     }
-  }, [revokeConverted, originalImage])
+  }, [revokeConverted, revokeBatch, originalImage])
 
   const runConversion = useCallback(
     async (sourceImg, fmtId, qual, fillHex) => {
       if (!sourceImg) return
-      const fmtObj = FORMAT_OPTIONS.find((f) => f.id === fmtId) || FORMAT_OPTIONS[0]
       setIsProcessing(true)
       try {
-        const w = sourceImg.naturalWidth || sourceImg.width
-        const h = sourceImg.naturalHeight || sourceImg.height
-        const canvas = document.createElement('canvas')
-        canvas.width = w
-        canvas.height = h
-        const ctx = canvas.getContext('2d')
-
-        if (fmtObj.id === 'jpg') {
-          ctx.fillStyle = fillHex || '#FFFFFF'
-          ctx.fillRect(0, 0, w, h)
-        } else {
-          ctx.clearRect(0, 0, w, h)
-        }
-
-        ctx.drawImage(sourceImg, 0, 0)
-
-        const blob = await new Promise((resolve) =>
-          canvas.toBlob(resolve, fmtObj.mime, fmtObj.id === 'png' ? undefined : qual / 100)
-        )
-        if (!blob) throw new Error('Conversion failed')
-
+        const res = await convertImageElement(sourceImg, {
+          formatId: fmtId,
+          quality: qual,
+          fillHex,
+        })
         revokeConverted()
-        const url = URL.createObjectURL(blob)
-        convertedUrlRef.current = url
-        setConvertedUrl(url)
-        setConvertedBytes(blob.size)
+        convertedUrlRef.current = res.url
+        setConvertedUrl(res.url)
+        setConvertedBytes(res.bytes)
       } catch {
         toast.error('Failed to convert format.')
       } finally {
@@ -102,10 +97,71 @@ const ImageConverter = () => {
     [revokeConverted]
   )
 
+  const convertBatchList = useCallback(async (items, fmtId, qual, fillHex) => {
+    if (!items.length) return
+    setIsProcessing(true)
+    try {
+      const updated = await Promise.all(
+        items.map(async (item) => {
+          const res = await convertImageElement(item.img, {
+            formatId: fmtId,
+            quality: qual,
+            fillHex,
+          })
+          if (item.convertedUrl?.startsWith('blob:')) URL.revokeObjectURL(item.convertedUrl)
+          return { ...item, convertedUrl: res.url, convertedBytes: res.bytes, targetFmt: fmtId }
+        })
+      )
+      setBatchItems(updated)
+    } catch {
+      toast.error('Failed while converting batch.')
+    } finally {
+      setIsProcessing(false)
+    }
+  }, [])
+
   const handleImageUpload = useCallback(
-    async (image) => {
-      if (!image?.preview) return
+    async (payload) => {
+      const list = Array.isArray(payload) ? payload : [payload]
+      const valid = list.filter((it) => it?.preview).slice(0, 20)
+      if (!valid.length) return
+
+      // Multi-file batch mode
+      if (valid.length > 1) {
+        try {
+          revokeBatch(batchRef.current)
+          setOriginalImage(null)
+          revokeConverted()
+
+          const loaded = await Promise.all(
+            valid.map(async (it, idx) => {
+              const img = await loadImage(it.preview)
+              return {
+                id: `${Date.now()}-${idx}`,
+                name: it.file?.name || `photo-${idx + 1}.png`,
+                preview: it.preview,
+                img,
+                origBytes: it.file?.size || 0,
+                convertedUrl: null,
+                convertedBytes: 0,
+                targetFmt: targetFormat,
+              }
+            })
+          )
+          await convertBatchList(loaded, targetFormat, quality, jpgFillColor)
+          toast.success(`Converted ${loaded.length} images to ${targetFormat.toUpperCase()}!`, { icon: '⚡' })
+        } catch {
+          toast.error('Could not load batch images.')
+        }
+        return
+      }
+
+      // Single-file live mode
+      const image = valid[0]
       try {
+        revokeBatch(batchRef.current)
+        setBatchItems([])
+
         const img = await loadImage(image.preview)
         if (originalImage?.preview?.startsWith('blob:')) {
           URL.revokeObjectURL(originalImage.preview)
@@ -120,8 +176,9 @@ const ImageConverter = () => {
         let rawFmt = image.file?.type?.split('/')[1]?.toLowerCase() || 'webp'
         if (rawFmt === 'jpeg') rawFmt = 'jpg'
 
-        // Choose a smart default target format different from the source format
-        const nextTarget = rawFmt === 'png' ? 'jpg' : rawFmt === 'jpg' ? 'png' : 'jpg'
+        const nextTarget =
+          defaultTargetFormat ||
+          (rawFmt === 'png' ? 'jpg' : rawFmt === 'jpg' ? 'png' : 'jpg')
         setTargetFormat(nextTarget)
         setOriginalImage({
           preview: image.preview,
@@ -137,17 +194,16 @@ const ImageConverter = () => {
         toast.error('Could not load image.')
       }
     },
-    [originalImage, quality, jpgFillColor, runConversion]
+    [originalImage, defaultTargetFormat, targetFormat, quality, jpgFillColor, runConversion, convertBatchList, revokeBatch, revokeConverted]
   )
 
+  useToolIntegration(Boolean(originalImage) || batchItems.length > 0, handleImageUpload)
+
   const handleUseSample = useCallback(
-    (url) => {
-      handleImageUpload({ preview: url })
-    },
+    (url) => handleImageUpload({ preview: url }),
     [handleImageUpload]
   )
 
-  // Live auto-reconvert when targetFormat, quality, or fill color changes
   useEffect(() => {
     if (!originalImage?.img) return
     const timer = setTimeout(() => {
@@ -158,6 +214,8 @@ const ImageConverter = () => {
 
   const handleStartOver = () => {
     revokeConverted()
+    revokeBatch(batchRef.current)
+    setBatchItems([])
     if (originalImage?.preview?.startsWith('blob:')) {
       URL.revokeObjectURL(originalImage.preview)
     }
@@ -168,63 +226,60 @@ const ImageConverter = () => {
 
   const handleDownload = () => {
     if (!convertedUrl) return
-    const link = document.createElement('a')
-    link.download = `uploadio-converted-${Date.now()}.${targetFormat}`
-    link.href = convertedUrl
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    downloadBlobUrl(convertedUrl, `uploadio-converted-${Date.now()}.${targetFormat}`)
     trackEvent('photo_downloaded', { tool: 'image_converter', format: targetFormat })
     toast.success(`Downloaded ${targetFormat.toUpperCase()} (${formatBytes(convertedBytes)})`, { icon: '🎉' })
   }
 
+  const handleDownloadAllBatch = () => {
+    batchItems.forEach((item, idx) => {
+      if (!item.convertedUrl) return
+      setTimeout(() => {
+        const base = item.name.replace(/\.[^/.]+$/, '')
+        downloadBlobUrl(item.convertedUrl, `${base}.${item.targetFmt || targetFormat}`)
+      }, idx * 180)
+    })
+    trackEvent('photo_downloaded', { tool: 'image_converter_batch', format: targetFormat })
+    toast.success(`Downloading ${batchItems.length} converted files!`, { icon: '📦' })
+  }
+
   const structuredData = [
-    generateWebApplicationSchema(
-      'Uploadio Universal Image Converter',
-      '/image-converter',
-      'Convert images seamlessly between PNG, JPG, and WEBP directly in your browser. Zero uploads, live size preview, and instant downloads.'
-    ),
+    generateWebApplicationSchema(pageHeading, seoUrl, seoDescription),
     generateBreadcrumbSchema([
       { name: 'Home', url: '/' },
-      { name: 'Image Converter', url: '/image-converter' },
+      { name: pageHeading, url: seoUrl },
     ]),
   ]
 
   return (
     <>
-      <SEO
-        title="Universal Image Converter — Convert JPG, PNG & WEBP Online"
-        description="Convert images seamlessly between PNG, JPG, and WEBP directly in your browser. Zero uploads, live size preview, and instant downloads."
-        url="/image-converter"
-        structuredData={structuredData}
-      />
+      <SEO title={seoTitle} description={seoDescription} url={seoUrl} structuredData={structuredData} />
 
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-orange-50/25 to-rose-50/25 font-sans text-gray-800">
-        {!originalImage ? (
+        {!originalImage && batchItems.length === 0 ? (
           /* ================= PHASE 1: ABOVE-THE-FOLD UPLOAD ================= */
           <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-10 space-y-5 animate-in fade-in duration-300">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-xl px-4 py-3 rounded-2xl border border-white shadow-sm">
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-                  Universal Image Converter
+                  {pageHeading}
                 </h1>
                 <span className="inline-flex items-center gap-1.5 bg-orange-50 border border-orange-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-orange-800">
                   <Lock className="w-3 h-3 text-emerald-600" />
-                  <span>100% In-Browser • Free</span>
+                  <span>100% In-Browser • Single &amp; Batch</span>
                 </span>
               </div>
               <span className="text-xs font-semibold text-gray-500 hidden sm:inline">
-                Instant PNG, JPG & WEBP switching
+                Instant PNG, JPG &amp; WEBP switching (up to 20 photos)
               </span>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               <div className="lg:col-span-7 bg-white/90 backdrop-blur-xl rounded-3xl p-4 sm:p-5 border border-white shadow-xl shadow-orange-500/5 flex flex-col justify-center">
-                <ImageUploader onImageUpload={handleImageUpload} theme="orange" compact={true} />
+                <ImageUploader onImageUpload={handleImageUpload} multiple={true} theme="orange" compact={true} />
               </div>
 
               <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
-                {/* Instant Sample */}
                 <div className="bg-white/90 rounded-3xl p-5 border border-white shadow-lg space-y-3">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-orange-500 to-rose-600 text-white flex items-center justify-center">
@@ -233,7 +288,7 @@ const ImageConverter = () => {
                     <h2 className="text-sm font-extrabold text-gray-900">Try Instant Demo</h2>
                   </div>
                   <p className="text-xs text-gray-500 font-medium">
-                    Load a sample image to test instant PNG, JPG, and WEBP conversion with live size comparison:
+                    Convert 1 photo with side-by-side preview or drop multiple images for instant batch conversion:
                   </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
@@ -261,15 +316,14 @@ const ImageConverter = () => {
                   </div>
                 </div>
 
-                {/* Highlights */}
                 <div className="bg-white/90 rounded-3xl p-4 sm:p-5 border border-white shadow-sm space-y-3">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
                       <RefreshCw className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-extrabold text-gray-900">1-Click Live Conversion</h3>
-                      <p className="text-[11px] text-gray-500">Auto-converts immediately as you switch formats.</p>
+                      <h3 className="text-xs font-extrabold text-gray-900">1-Click Batch Conversion</h3>
+                      <p className="text-[11px] text-gray-500">Convert up to 20 images simultaneously to JPG, PNG, or WEBP.</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -285,10 +339,96 @@ const ImageConverter = () => {
               </div>
             </div>
           </section>
+        ) : batchItems.length > 0 ? (
+          /* ================= PHASE 2B: BATCH CONVERTER STUDIO ================= */
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+            <div className="bg-white/95 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="text-sm font-black text-gray-900">
+                  Batch Converter ({batchItems.length} files → {targetFormat.toUpperCase()})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={handleStartOver}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>New Batch</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadAllBatch}
+                  disabled={isProcessing}
+                  className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 via-rose-500 to-pink-600 text-white text-xs font-extrabold shadow-md inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download All</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white/95 rounded-2xl border border-gray-200/80 shadow-sm p-4 flex flex-wrap items-center gap-3">
+              <span className="text-xs font-bold text-gray-600">Target Format:</span>
+              <div className="flex gap-1.5">
+                {FORMAT_OPTIONS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setTargetFormat(f.id)
+                      convertBatchList(batchItems, f.id, quality, jpgFillColor)
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                      targetFormat === f.id
+                        ? 'border-rose-500 bg-rose-50 text-rose-700'
+                        : 'border-gray-200 bg-white text-gray-700'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              {isProcessing && <Loader2 className="w-4 h-4 animate-spin text-rose-500 ml-auto" />}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {batchItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-white/95 rounded-2xl border border-gray-200/80 p-3 shadow-xs flex items-center gap-3"
+                >
+                  <img
+                    src={item.convertedUrl || item.preview}
+                    alt={item.name}
+                    className="w-14 h-14 rounded-xl object-cover bg-slate-100 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-gray-900 truncate">{item.name}</div>
+                    <div className="text-[11px] font-mono text-gray-500 mt-0.5">
+                      → <strong className="text-rose-600">{(item.targetFmt || targetFormat).toUpperCase()}</strong> ({formatBytes(item.convertedBytes)})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const base = item.name.replace(/\.[^/.]+$/, '')
+                      downloadBlobUrl(item.convertedUrl, `${base}.${item.targetFmt || targetFormat}`)
+                      trackEvent('photo_downloaded', { tool: 'image_converter_batch', format: item.targetFmt || targetFormat })
+                    }}
+                    className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer shrink-0"
+                    title="Download"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
         ) : (
-          /* ================= PHASE 2: LIVE CONVERTER WORKSPACE ================= */
+          /* ================= PHASE 2A: SINGLE LIVE CONVERTER STUDIO ================= */
           <section className="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
-            {/* Top Bar */}
             <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                 <button
@@ -334,9 +474,7 @@ const ImageConverter = () => {
               </div>
             </div>
 
-            {/* Studio Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              {/* Preview Canvas */}
               <div className="lg:col-span-7 xl:col-span-8 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-3 sm:p-4 flex flex-col justify-between min-h-[340px] sm:min-h-[450px]">
                 <div className="flex-1 w-full rounded-2xl bg-slate-100/85 border border-gray-200/70 flex items-center justify-center p-3 sm:p-5 relative overflow-hidden">
                   <div className="relative inline-block rounded-xl overflow-hidden shadow-xl ring-1 ring-black/10 bg-white">
@@ -367,7 +505,6 @@ const ImageConverter = () => {
                 </div>
               </div>
 
-              {/* Right Controls Sidebar */}
               <div className="lg:col-span-5 xl:col-span-4 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-4 sm:p-5 space-y-4">
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-2">
@@ -462,6 +599,8 @@ const ImageConverter = () => {
                 </div>
               </div>
             </div>
+
+            <PostActionBar currentPath="/image-converter" getTransferImage={() => convertedUrl} />
           </section>
         )}
 
@@ -508,9 +647,9 @@ const ImageConverter = () => {
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-900">Does converting change my image dimensions?</h4>
+                  <h4 className="text-xs font-bold text-slate-900">Can I convert multiple photos at once?</h4>
                   <p className="text-xs text-slate-500 leading-relaxed">
-                    No. Your original pixel width and height are preserved cleanly during every format conversion.
+                    Yes! Select up to 20 images at once to convert the whole batch in seconds inside your browser.
                   </p>
                 </div>
               </div>

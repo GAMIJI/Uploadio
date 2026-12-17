@@ -18,7 +18,7 @@ const Company = ({ isBlog = false }) => {
   const dataToRender = isBlog ? blogPostsData : companyInfo;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-6 sm:pt-10 pb-12">
       <SEO
         title={isBlog ? 'Blog - Uploadio Guides & ID Photo Tips' : 'About Us - Uploadio AI Photo Studio'}
         description={

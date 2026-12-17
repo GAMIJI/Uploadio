@@ -19,7 +19,7 @@ const BlogPost = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative font-sans pt-24 pb-20">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative font-sans pt-6 sm:pt-10 pb-20">
       <SEO
         title={`${post.title} - Uploadio Blog`}
         description={post.content[0].text.substring(0, 155)}
@@ -109,10 +109,10 @@ const BlogPost = () => {
               <h3 className="text-xl font-bold text-gray-900 mb-3">Ready to create your perfect photo?</h3>
               <p className="text-gray-600 mb-6 font-medium">Use Uploadio's AI to format your ID photo perfectly in seconds.</p>
               <Link 
-                to="/passport-photo-maker" 
+                to={post.ctaPath || "/passport-photo-maker"} 
                 className="inline-flex items-center justify-center px-8 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold rounded-xl shadow-lg shadow-blue-500/30 hover:scale-[1.02] hover:shadow-blue-500/40 transition-all duration-200"
               >
-                Open Studio
+                {post.ctaLabel || "Open Studio"}
               </Link>
             </div>
 

@@ -95,7 +95,7 @@ const Terms = () => {
               <section>
                 <h2 className="text-2xl font-bold mb-4">11. Contact Information</h2>
                 <p>For questions about these terms, please contact us at:</p>
-                <p className="mt-2">Email: legal@Uploadio.com</p>
+                <p className="mt-2">Email: legal@uploadio.in</p>
               </section>
             </div>
           </div>

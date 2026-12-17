@@ -27,7 +27,7 @@ const initAIModel = async (onProgress) => {
     isModelLoading = true;
 
     const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
     );
 
     segmenter = await ImageSegmenter.createFromOptions(vision, {

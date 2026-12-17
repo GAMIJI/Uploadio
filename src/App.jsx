@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef } from 'react'
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Layout from './layouts/Layout'
 import LoadingSpinner from './components/LoadingSpinner'
@@ -19,12 +19,13 @@ const BackgroundRemover = lazy(() => import('./pages/BackgroundRemover'))
 const ImageResizer = lazy(() => import('./pages/ImageResizer'))
 const ImageCompressor = lazy(() => import('./pages/ImageCompressor'))
 const ImageConverter = lazy(() => import('./pages/ImageConverter'))
-const PhotoEditor = lazy(() => import('./pages/PhotoEditor'))
+const IdPdfMaker = lazy(() => import('./pages/IdPdfMaker'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Company = lazy(() => import('./pages/Company'))
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const Terms = lazy(() => import('./pages/Terms'))
 const BlogPost = lazy(() => import('./pages/BlogPost'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 
 // New Trending Experimental AI Labs & Coming Soon Pages
 const LabsHub = lazy(() => import('./pages/coming-soon/LabsHub'))
@@ -33,25 +34,67 @@ const MagicEraser = lazy(() => import('./pages/coming-soon/MagicEraser'))
 const AIUpscaler = lazy(() => import('./pages/coming-soon/AIUpscaler'))
 const BackgroundGenerator = lazy(() => import('./pages/coming-soon/BackgroundGenerator'))
 
-function RouteTracker() {
-  const location = useLocation()
-  const isFirstRender = useRef(true)
+const ROUTE_LABELS = {
+  '/': 'Loading Home...',
+  '/passport-photo-maker': 'Loading Passport Studio...',
+  '/background-remover': 'Loading Background Remover...',
+  '/image-resizer': 'Loading Image Resizer...',
+  '/image-compressor': 'Loading Image Compressor...',
+  '/image-converter': 'Loading Image Converter...',
+  '/id-pdf-maker': 'Loading ID & PDF Studio...',
+  '/images-to-pdf': 'Loading Images to PDF...',
+  '/labs': 'Loading AI Labs...',
+  '/ai-headshots': 'Loading AI Headshots...',
+  '/magic-eraser': 'Loading Magic Eraser...',
+  '/ai-upscaler': 'Loading 8K Upscaler...',
+  '/ai-background-generator': 'Loading 3D Studios...',
+  '/about': 'Loading About Us...',
+  '/blog': 'Loading Blog & Guides...',
+  '/contact': 'Loading Contact...',
+  '/report': 'Loading Report Issue...',
+  '/help': 'Loading Help Center...',
+  '/faqs': 'Loading FAQs...',
+  '/privacy-policy': 'Loading Privacy Policy...',
+  '/terms': 'Loading Terms of Service...',
+  '/signature-resizer': 'Loading Signature Studio...',
+  '/indian-passport-photo': 'Loading India Passport Studio...',
+  '/pan-card-photo': 'Loading PAN Card Photo Tool...',
+  '/us-passport-photo': 'Loading US 2×2 Passport Studio...',
+  '/compress-image-to-20kb': 'Loading <20 KB Compressor...',
+  '/compress-image-to-50kb': 'Loading <50 KB Compressor...',
+  '/compress-image-to-100kb': 'Loading <100 KB Compressor...',
+  '/png-to-jpg': 'Loading PNG to JPG Converter...',
+  '/webp-to-jpg': 'Loading WEBP to JPG Converter...',
+  '/jpg-to-webp': 'Loading JPG to WEBP Converter...',
+}
 
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false
-      return
-    }
-    trackPageView(location.pathname + location.search)
-  }, [location.pathname, location.search])
-
-  return null
+const getRouteLabel = (pathname) => {
+  if (ROUTE_LABELS[pathname]) return ROUTE_LABELS[pathname]
+  if (pathname.startsWith('/blog/')) return 'Loading Article...'
+  return 'Loading page...'
 }
 
 function App() {
+  const location = useLocation()
+  const prevPathRef = useRef(location.pathname)
+  const [isTabLoading, setIsTabLoading] = useState(false)
+
+  useEffect(() => {
+    if (prevPathRef.current === location.pathname) return
+    prevPathRef.current = location.pathname
+
+    trackPageView(location.pathname + location.search)
+    window.scrollTo({ top: 0, behavior: 'instant' })
+
+    setIsTabLoading(true)
+    const timer = setTimeout(() => setIsTabLoading(false), 320)
+    return () => clearTimeout(timer)
+  }, [location.pathname, location.search])
+
+  const loadingLabel = getRouteLabel(location.pathname)
+
   return (
     <>
-      <RouteTracker />
       <Suspense fallback={null}>
         <LazyToaster
           position="top-right"
@@ -72,8 +115,10 @@ function App() {
         />
       </Suspense>
       <Layout>
-        <Suspense fallback={<LoadingSpinner />}>
-          <Routes>
+        {isTabLoading && <LoadingSpinner label={loadingLabel} />}
+        <div className={isTabLoading ? 'hidden' : 'contents'}>
+          <Suspense fallback={isTabLoading ? null : <LoadingSpinner label={loadingLabel} />}>
+            <Routes>
             {/* Synchronously loaded to guarantee 0.00 CLS */}
             <Route path="/" element={<Home />} />
             
@@ -82,7 +127,141 @@ function App() {
             <Route path="/image-resizer" element={<ImageResizer />} />
             <Route path="/image-compressor" element={<ImageCompressor />} />
             <Route path="/image-converter" element={<ImageConverter />} />
-            <Route path="/photo-editor" element={<PhotoEditor />} />
+            <Route path="/id-pdf-maker" element={<IdPdfMaker initialTab="id" />} />
+            <Route
+              path="/images-to-pdf"
+              element={
+                <IdPdfMaker
+                  initialTab="pdf"
+                  pageHeading="Images to PDF Maker"
+                  seoTitle="Free Images to PDF Converter Online (A4 & Compressed) | Uploadio"
+                  seoDescription="Combine mark sheets, bills, or multiple JPG/PNG photos into one clean A4 PDF privately in your browser."
+                  seoUrl="/images-to-pdf"
+                />
+              }
+            />
+
+            {/* Dedicated High-Intent SEO Landing Routes */}
+            <Route
+              path="/signature-resizer"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="signature"
+                  pageHeading="Exam & PAN Signature Resizer"
+                  seoTitle="Free Signature Resizer (10 KB – 20 KB) for SSC, UPSC & PAN | Uploadio"
+                  seoDescription="Resize and clean handwritten signatures under 20 KB on pure white paper for SSC, UPSC, NEET, and PAN card forms — 100% free in browser."
+                  seoUrl="/signature-resizer"
+                />
+              }
+            />
+            <Route
+              path="/indian-passport-photo"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="in-passport"
+                  pageHeading="Indian Passport & Visa Photo Maker"
+                  seoTitle="Free Indian Passport Photo Maker (35×45 mm) & 4×6 Print Sheet | Uploadio"
+                  seoDescription="Make compliant 35×45 mm Indian passport and visa photos with instant pure white background and 4×6 print sheets directly in your browser."
+                  seoUrl="/indian-passport-photo"
+                />
+              }
+            />
+            <Route
+              path="/pan-card-photo"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="pan-card"
+                  pageHeading="PAN Card Photo Resizer (NSDL / UTIITSL)"
+                  seoTitle="PAN Card Photo Maker & Resizer (30×35 mm, <50 KB) | Uploadio"
+                  seoDescription="Create compliant PAN card photos with white background, exact 30×35 mm size, and <50 KB export in seconds."
+                  seoUrl="/pan-card-photo"
+                />
+              }
+            />
+            <Route
+              path="/us-passport-photo"
+              element={
+                <PassportPhotoMaker
+                  defaultPresetId="us-visa"
+                  pageHeading="US 2×2 Passport & Visa Photo Studio"
+                  seoTitle="Free US 2×2 Passport & Visa Photo Maker (White BG) | Uploadio"
+                  seoDescription="Crop selfies to official US 2×2 inch (51×51 mm) passport and visa rules with automatic pure white background and 4×6 print sheets."
+                  seoUrl="/us-passport-photo"
+                />
+              }
+            />
+            <Route
+              path="/compress-image-to-20kb"
+              element={
+                <ImageCompressor
+                  defaultTargetKb={20}
+                  pageHeading="Compress Image Under 20 KB"
+                  seoTitle="Compress Image Under 20 KB Online Free (SSC / Signature) | Uploadio"
+                  seoDescription="Shrink JPG and WEBP photos under 20 KB automatically without heavy blur for exam portals and signature uploads."
+                  seoUrl="/compress-image-to-20kb"
+                />
+              }
+            />
+            <Route
+              path="/compress-image-to-50kb"
+              element={
+                <ImageCompressor
+                  defaultTargetKb={50}
+                  pageHeading="Compress Image Under 50 KB"
+                  seoTitle="Compress Image Under 50 KB Online Free (PAN / Forms) | Uploadio"
+                  seoDescription="Compress photos under 50 KB automatically in your browser — single or batch mode, zero server uploads, zero watermarks."
+                  seoUrl="/compress-image-to-50kb"
+                />
+              }
+            />
+            <Route
+              path="/compress-image-to-100kb"
+              element={
+                <ImageCompressor
+                  defaultTargetKb={100}
+                  pageHeading="Compress Image Under 100 KB"
+                  seoTitle="Compress Image Under 100 KB Online Free | Uploadio"
+                  seoDescription="Reduce photo size below 100 KB cleanly for job applications, admission portals, and web uploads directly in your browser."
+                  seoUrl="/compress-image-to-100kb"
+                />
+              }
+            />
+            <Route
+              path="/png-to-jpg"
+              element={
+                <ImageConverter
+                  defaultTargetFormat="jpg"
+                  pageHeading="PNG to JPG Converter"
+                  seoTitle="Free PNG to JPG Converter (Batch + Transparent Fill) | Uploadio"
+                  seoDescription="Convert transparent or large PNG images into crisp JPGs online. Convert up to 20 files at once privately in your browser."
+                  seoUrl="/png-to-jpg"
+                />
+              }
+            />
+            <Route
+              path="/webp-to-jpg"
+              element={
+                <ImageConverter
+                  defaultTargetFormat="jpg"
+                  pageHeading="WEBP to JPG Converter"
+                  seoTitle="Free WEBP to JPG Converter Online (Batch Support) | Uploadio"
+                  seoDescription="Switch WEBP images to universally compatible JPG in seconds with batch support and zero server uploads."
+                  seoUrl="/webp-to-jpg"
+                />
+              }
+            />
+            <Route
+              path="/jpg-to-webp"
+              element={
+                <ImageConverter
+                  defaultTargetFormat="webp"
+                  pageHeading="JPG to WEBP Converter"
+                  seoTitle="Free JPG to WEBP Converter Online (Faster Web Images) | Uploadio"
+                  seoDescription="Convert JPG images to lightweight modern WEBP format in your browser for faster websites and smaller storage."
+                  seoUrl="/jpg-to-webp"
+                />
+              }
+            />
             <Route path="/contact" element={<Contact />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/terms" element={<Terms />} />
@@ -104,10 +283,11 @@ function App() {
             <Route path="/faqs" element={<Resources />} />
             <Route path="/api-docs" element={<Resources isApi={true} />} />
 
-            {/* 404 Catch-All: Redirect unknown routes safely to Home */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+            {/* 404 Page (No soft-404 redirect) */}
+            <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </div>
       </Layout>
     </>
   )

@@ -1,0 +1,32 @@
+# Uploadio
+
+> Free, 100% browser-based, ad-free AI Photo Studio for official passport photos, exam signatures, background removal, image compression, resizing, and format conversion (`https://uploadio.in`).
+
+All processing runs locally inside the user's browser using HTML5 Canvas and client-side WebAssembly—photos never leave the device and carry zero watermarks.
+
+## Core Tools
+
+- [Passport Photo Studio](https://uploadio.in/passport-photo-maker): Crop to 150+ country specs, remove background to white, compress under 50 KB, and generate 4×6" or A4 print sheets.
+- [AI Background Remover](https://uploadio.in/background-remover): Instant transparent PNG cutout with custom gradients and brush refinement.
+- [ID Card & PDF Maker](https://uploadio.in/id-pdf-maker): Merge ID front & back onto A4 or bundle multiple images into a compact PDF.
+- [Smart Image Resizer](https://uploadio.in/image-resizer): Pixel, percentage, and social presets with smart cover-crop.
+- [Smart Image Compressor](https://uploadio.in/image-compressor): Single and batch compression (up to 20 images) with exact KB limits (<20 KB, <50 KB, <100 KB).
+- [Universal Image Converter](https://uploadio.in/image-converter): Convert single or batch images seamlessly between JPG, PNG, and WEBP.
+
+## Specialized Presets & Shortcuts
+
+- [Exam & PAN Signature Resizer](https://uploadio.in/signature-resizer): Draw or clean signatures under 20 KB.
+- [Indian Passport Photo Maker](https://uploadio.in/indian-passport-photo): 35×45 mm preset with white backdrop.
+- [PAN Card Photo Resizer](https://uploadio.in/pan-card-photo): NSDL & UTIITSL compliant sizing.
+- [US 2×2 Passport Studio](https://uploadio.in/us-passport-photo): Official 2×2 inch (51×51 mm) preset.
+- [Compress Under 50 KB](https://uploadio.in/compress-image-to-50kb): Exam & portal optimization.
+- [Compress Under 20 KB](https://uploadio.in/compress-image-to-20kb): Strict compact sizing.
+- [PNG to JPG Converter](https://uploadio.in/png-to-jpg): Fast batch PNG conversion.
+
+## Guides & Support
+
+- [Blog & Photo Guides](https://uploadio.in/blog)
+- [Help Center & FAQs](https://uploadio.in/help)
+- [About Uploadio](https://uploadio.in/about)
+- [Privacy Policy](https://uploadio.in/privacy-policy)
+- [Terms of Service](https://uploadio.in/terms)

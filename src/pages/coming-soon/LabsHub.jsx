@@ -27,10 +27,11 @@ const UPCOMING_TOOLS = [
     id: 'magic-eraser',
     name: 'AI Magic Eraser & Retouch',
     category: 'Editing & Cleanup',
-    status: 'Alpha Testing',
-    quarter: 'Q1 2027',
-    tagline: 'Erase unwanted people, cables, text, and watermarks in 1 brush stroke.',
-    desc: 'Context-aware neural inpainting that replaces distracting clutter with seamless textures without blur or smear artifacts.',
+    status: 'Live Beta',
+    quarter: 'Available Now',
+    isLive: true,
+    tagline: 'Brush over unwanted date stamps, wires, or spots and heal cleanly.',
+    desc: 'Browser-powered spot healing and object cleanup directly on your image with undo history and instant JPG/PNG download.',
     path: '/magic-eraser',
     icon: Eraser,
     gradient: 'from-rose-600 via-orange-600 to-amber-600',
@@ -42,10 +43,11 @@ const UPCOMING_TOOLS = [
     id: 'ai-upscaler',
     name: '8K Super-Resolution Upscaler',
     category: 'Super-Resolution',
-    status: 'Model Training',
-    quarter: 'Q2 2027',
-    tagline: 'Enhance and reconstruct low-res images up to 800% print quality.',
-    desc: 'Latent diffusion detail recovery that sharpens blurry eyes, restores fabric weave, and eradicates JPEG compression artifacts.',
+    status: 'Live Beta',
+    quarter: 'Available Now',
+    isLive: true,
+    tagline: 'Enhance and sharpen low-res images 2X to 4X right in your browser.',
+    desc: 'Progressive resolution scaling paired with edge detail sharpening and live before/after split comparison.',
     path: '/ai-upscaler',
     icon: Maximize2,
     gradient: 'from-cyan-600 via-blue-600 to-indigo-600',
@@ -57,10 +59,11 @@ const UPCOMING_TOOLS = [
     id: 'ai-background-generator',
     name: 'AI Generative Studio Backgrounds',
     category: 'Generative AI',
-    status: 'Concept Prototype',
-    quarter: 'Q2 2027',
-    tagline: 'Transport subjects to photorealistic 3D virtual environments.',
-    desc: 'Relight portraits with ambient raytraced bounces in luxury penthouses, Tokyo neon alleyways, and editorial champagne studios.',
+    status: 'Live Beta',
+    quarter: 'Available Now',
+    isLive: true,
+    tagline: 'Swap portrait backgrounds into crisp studio gradients or custom scenes.',
+    desc: 'Combines instant AI subject cutout with executive studio gradients, natural shadows, or your own backdrop image.',
     path: '/ai-background-generator',
     icon: Palette,
     gradient: 'from-purple-600 via-pink-600 to-rose-600',
@@ -86,7 +89,7 @@ export default function LabsHub() {
     e.stopPropagation();
 
     if (upvotes[toolId]) {
-      toast.info('You have already upvoted this feature!');
+      toast('You have already upvoted this feature!', { icon: 'ℹ️' });
       return;
     }
 
@@ -106,7 +109,7 @@ export default function LabsHub() {
     : UPCOMING_TOOLS.filter(t => t.category === activeCategory);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-50 via-gray-100/40 to-white font-sans text-gray-800 pt-24 pb-20 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-gray-50 via-gray-100/40 to-white font-sans text-gray-800 pt-6 sm:pt-10 pb-20 relative overflow-hidden">
       <SEO
         title="Uploadio AI Labs - Upcoming Tools, Roadmap & Beta Program"
         description="Explore the future of browser-powered AI photo editing. Preview upcoming tools, upvote features, and request early beta access."
@@ -222,9 +225,11 @@ export default function LabsHub() {
 
                   <div className="pt-4 border-t border-gray-100 flex items-center justify-between text-xs font-extrabold text-purple-600">
                     <span className="group-hover:translate-x-1 transition-transform inline-flex items-center gap-1">
-                      Explore Preview & Join Waitlist <ArrowRight className="w-4 h-4 ml-1" />
+                      {tool.isLive ? 'Launch Tool Now' : 'Explore Preview & Join Waitlist'} <ArrowRight className="w-4 h-4 ml-1" />
                     </span>
-                    <span className="text-[10px] text-gray-400 font-semibold uppercase">Early Access</span>
+                    <span className={`text-[10px] font-bold uppercase ${tool.isLive ? 'text-emerald-600' : 'text-gray-400'}`}>
+                      {tool.isLive ? 'Free • Live' : 'Early Access'}
+                    </span>
                   </div>
                 </div>
               </Link>

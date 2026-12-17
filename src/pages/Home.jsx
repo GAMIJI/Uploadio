@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef, memo } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CheckCircle, ChevronDown, Sparkles, Crop, Sliders, RefreshCw,
+  CheckCircle, ChevronDown, Sparkles, Crop, FileText, RefreshCw,
   IdCard, Printer, ArrowRight, ShieldCheck, Zap, Lock, Rocket
 } from 'lucide-react';
 import SEO from '../pages/SEO';
@@ -31,11 +31,12 @@ const TOOLS = [
     tag: 'AI',
   },
   {
-    path: '/photo-editor',
-    title: 'Photo Editor',
-    desc: 'Adjust brightness, contrast, rotation, and filters directly in browser.',
-    icon: Sliders,
-    gradient: 'from-pink-500 to-rose-600',
+    path: '/id-pdf-maker',
+    title: 'ID & PDF Maker',
+    desc: 'Combine Aadhaar/PAN front + back on A4 or bundle images into a compact PDF.',
+    icon: FileText,
+    gradient: 'from-indigo-500 to-blue-700',
+    tag: 'New',
   },
   {
     path: '/image-compressor',
@@ -282,6 +283,33 @@ const Home = () => {
                 </Link>
               );
             })}
+          </div>
+
+          {/* Popular Quick Shortcuts (Internal links to key presets) */}
+          <div className="mt-4 bg-white/85 border border-gray-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 mr-1">
+              Popular:
+            </span>
+            {[
+              { label: 'Signature <20 KB', to: '/signature-resizer' },
+              { label: 'ID Front + Back A4', to: '/id-pdf-maker' },
+              { label: 'Images to PDF', to: '/images-to-pdf' },
+              { label: 'Indian Passport 35×45', to: '/indian-passport-photo' },
+              { label: 'PAN Card Photo', to: '/pan-card-photo' },
+              { label: 'Compress <50 KB', to: '/compress-image-to-50kb' },
+              { label: 'Compress <20 KB', to: '/compress-image-to-20kb' },
+              { label: 'Magic Eraser', to: '/magic-eraser' },
+              { label: '2X/4X Upscaler', to: '/ai-upscaler' },
+              { label: 'PNG → JPG', to: '/png-to-jpg' },
+            ].map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="px-2.5 py-1 rounded-xl bg-slate-50 hover:bg-purple-50 border border-gray-200/80 hover:border-purple-300 text-xs font-bold text-gray-700 hover:text-purple-800 transition-colors"
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
 
           {/* Slim AI Labs Strip */}

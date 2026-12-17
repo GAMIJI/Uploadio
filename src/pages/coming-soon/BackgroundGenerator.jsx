@@ -1,190 +1,408 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  Palette, Sparkles, Wand2, ArrowRight, ShieldCheck, 
-  Layers, CheckCircle, Zap, Image as ImageIcon, ChevronRight
+import {
+  Palette, Sparkles, Download, ChevronRight, ShieldCheck,
+  Loader2, Upload, Wand2
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import SEO from '../SEO';
-import { WaitlistCard } from '../../components/common/WaitlistCard';
+import ImageUploader from '../../components/ImageUploader';
+import PostActionBar from '../../components/common/PostActionBar';
+import { useToolIntegration } from '../../utils/useToolIntegration';
+import { trackEvent } from '../../utils/analytics';
+import { loadImageElement, downloadBlobUrl } from '../../utils/imageProcessing';
 
-const SCENES = [
+const SAMPLE_BG_IMG = '/samples/hero-before.webp';
+
+const STUDIO_SCENES = [
   {
-    id: 'penthouse',
-    name: 'Minimalist Penthouse',
-    vibe: 'Modern Architecture',
-    desc: 'Floor-to-ceiling city glass with soft morning sun shadows.',
-    image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&q=80&w=1200'
+    id: 'executive-slate',
+    name: 'Executive Studio Slate',
+    vibe: 'Corporate LinkedIn',
+    stops: ['#0f172a', '#1e293b', '#334155'],
+    glow: 'rgba(99, 102, 241, 0.35)',
   },
   {
-    id: 'studio-cyclorama',
-    name: 'Champagne Studio Cyclorama',
-    vibe: 'Commercial Editorial',
-    desc: 'Warm beige seamless paper curve with subtle spotlight gradient.',
-    image: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&q=80&w=1200'
+    id: 'champagne-warm',
+    name: 'Warm Champagne',
+    vibe: 'Editorial Softbox',
+    stops: ['#fef3c7', '#fde68a', '#f59e0b'],
+    glow: 'rgba(255, 255, 255, 0.75)',
   },
   {
-    id: 'cyberpunk',
-    name: 'Neon Tokyo Alleyway',
-    vibe: 'Futuristic & Vibrant',
-    desc: 'Cinematic cyan and magenta ambient reflections and rain-slicked pavement.',
-    image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&q=80&w=1200'
+    id: 'sunset-aurora',
+    name: 'Sunset Bokeh',
+    vibe: 'Golden Hour',
+    stops: ['#7c2d12', '#db2777', '#f97316'],
+    glow: 'rgba(253, 186, 116, 0.45)',
   },
   {
-    id: 'nature',
-    name: 'Nordic Pine Forest',
-    vibe: 'Natural & Atmospheric',
-    desc: 'Soft misty evergreen tree line with golden-hour backlight.',
-    image: 'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&q=80&w=1200'
-  }
+    id: 'nordic-mist',
+    name: 'Nordic Studio Blue',
+    vibe: 'Clean Portrait',
+    stops: ['#e0f2fe', '#bae6fd', '#38bdf8'],
+    glow: 'rgba(255, 255, 255, 0.85)',
+  },
+  {
+    id: 'cyber-violet',
+    name: 'Neon Studio Glow',
+    vibe: 'Creator / YouTube',
+    stops: ['#1e1b4b', '#6d28d9', '#db2777'],
+    glow: 'rgba(34, 211, 238, 0.45)',
+  },
+  {
+    id: 'pure-white',
+    name: 'Studio Pure White',
+    vibe: 'Official / E-Commerce',
+    stops: ['#ffffff', '#f8fafc', '#e2e8f0'],
+    glow: 'rgba(255, 255, 255, 0.9)',
+  },
 ];
 
 export default function BackgroundGenerator() {
-  const [activeScene, setActiveScene] = useState(SCENES[0]);
+  const [uploadedImage, setUploadedImage] = useState(null);
+  const [cutoutUrl, setCutoutUrl] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [activeScene, setActiveScene] = useState(STUDIO_SCENES[0]);
+  const [customBgUrl, setCustomBgUrl] = useState(null);
+  const [addShadow, setAddShadow] = useState(true);
+  const [subjectScale, setSubjectScale] = useState(100);
+  const [composedUrl, setComposedUrl] = useState(null);
+
+  const canvasRef = useRef(null);
+  const customBgInputRef = useRef(null);
+
+  const runCutoutForImage = useCallback(async (imgSrc) => {
+    setIsProcessing(true);
+    try {
+      const img = await loadImageElement(imgSrc);
+      const { removeBackground } = await import('../../services/backgroundRemoval');
+      const resultUrl = await removeBackground(img, 'auto');
+      setCutoutUrl(resultUrl);
+      toast.success('Subject separated! Pick any studio backdrop.', { icon: '✨' });
+    } catch {
+      toast.error('Could not isolate subject on this image.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }, []);
+
+  const handleImageUpload = useCallback((image) => {
+    if (!image?.preview) return;
+    setUploadedImage(image);
+    setCutoutUrl(null);
+    setComposedUrl(null);
+    runCutoutForImage(image.preview);
+  }, [runCutoutForImage]);
+
+  useToolIntegration(Boolean(uploadedImage), handleImageUpload);
+
+  // Render composite preview whenever cutout or backdrop changes
+  useEffect(() => {
+    if (!cutoutUrl) return;
+    let cancelled = false;
+
+    const renderScene = async () => {
+      try {
+        const subjectImg = await loadImageElement(cutoutUrl);
+        const bgImg = customBgUrl ? await loadImageElement(customBgUrl).catch(() => null) : null;
+        if (cancelled) return;
+
+        const w = subjectImg.naturalWidth || subjectImg.width;
+        const h = subjectImg.naturalHeight || subjectImg.height;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+
+        if (bgImg) {
+          // Cover custom background image cleanly
+          const bgRatio = bgImg.width / bgImg.height;
+          const targetRatio = w / h;
+          let sx = 0;
+          let sy = 0;
+          let sw = bgImg.width;
+          let sh = bgImg.height;
+          if (bgRatio > targetRatio) {
+            sw = bgImg.height * targetRatio;
+            sx = (bgImg.width - sw) / 2;
+          } else {
+            sh = bgImg.width / targetRatio;
+            sy = (bgImg.height - sh) / 2;
+          }
+          ctx.drawImage(bgImg, sx, sy, sw, sh, 0, 0, w, h);
+        } else {
+          // Rich studio backdrop gradient + radial softbox glow
+          const grad = ctx.createLinearGradient(0, 0, w * 0.65, h);
+          grad.addColorStop(0, activeScene.stops[0]);
+          grad.addColorStop(0.55, activeScene.stops[1]);
+          grad.addColorStop(1, activeScene.stops[2]);
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+
+          const spot = ctx.createRadialGradient(w * 0.5, h * 0.36, w * 0.05, w * 0.5, h * 0.38, Math.max(w, h) * 0.65);
+          spot.addColorStop(0, activeScene.glow);
+          spot.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = spot;
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        // Draw subject centered bottom-aligned with optional soft studio shadow
+        const scale = subjectScale / 100;
+        const dw = w * scale;
+        const dh = h * scale;
+        const dx = (w - dw) / 2;
+        const dy = h - dh;
+
+        ctx.save();
+        if (addShadow) {
+          ctx.shadowColor = 'rgba(15, 23, 42, 0.32)';
+          ctx.shadowBlur = Math.max(12, Math.round(w * 0.025));
+          ctx.shadowOffsetY = Math.round(h * 0.01);
+        }
+        ctx.drawImage(subjectImg, dx, dy, dw, dh);
+        ctx.restore();
+
+        canvasRef.current = canvas;
+        setComposedUrl(canvas.toDataURL('image/png'));
+      } catch {
+        // Ignore transient render failure
+      }
+    };
+
+    renderScene();
+    return () => {
+      cancelled = true;
+    };
+  }, [cutoutUrl, activeScene, customBgUrl, addShadow, subjectScale]);
+
+  const handleCustomBgSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setCustomBgUrl(ev.target.result);
+      toast.success('Custom backdrop applied!');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleDownload = (ext = 'jpg') => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+    const url = canvas.toDataURL(mime, 0.94);
+    downloadBlobUrl(url, `uploadio-studio-bg-${Date.now()}.${ext}`);
+    trackEvent('bg_generator_download', { scene: customBgUrl ? 'custom' : activeScene.id, format: ext });
+    toast.success(`Studio ${ext.toUpperCase()} downloaded!`, { icon: '🎨' });
+  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-50 via-purple-50/20 to-white font-sans text-gray-800 pt-24 pb-20 relative overflow-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-purple-50/20 to-white font-sans text-gray-800 pt-6 sm:pt-8 pb-16">
       <SEO
-        title="AI Generative Studio Backgrounds - Instant Cinematic Environments | Uploadio"
-        description="Place your portrait or product photos in photorealistic 3D virtual studios, luxury architecture, and natural landscapes with AI."
+        title="AI Studio Backdrop Swap — Change Photo Background Free | Uploadio"
+        description="Replace boring walls with sleek studio gradients, warm softbox scenes, or your own custom backdrop image right in your browser."
         url="/ai-background-generator"
-        robots="noindex, follow"
       />
 
-      {/* Ambient background glow */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[500px] bg-gradient-to-tr from-purple-400/15 via-pink-400/15 to-indigo-400/10 rounded-full blur-[140px] pointer-events-none" />
-
-      <div className="container mx-auto px-4 max-w-6xl relative z-10">
-        
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-xs font-bold text-gray-400 mb-8">
-          <Link to="/" className="hover:text-gray-700 transition-colors">Home</Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <Link to="/labs" className="hover:text-gray-700 transition-colors">Labs</Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <span className="text-purple-600">AI Background Generator</span>
-        </div>
-
-        {/* Hero Header */}
-        <div className="text-center max-w-3xl mx-auto mb-14 animate-in fade-in duration-700">
-          <div className="inline-flex items-center gap-2 bg-gradient-to-r from-purple-50 via-pink-50 to-indigo-50 border border-purple-200/80 rounded-full px-4 py-2 mb-6 shadow-xs">
-            <Palette className="w-4 h-4 text-purple-600 animate-pulse" />
-            <span className="text-xs font-black uppercase tracking-wider text-purple-900">Generative World Environments</span>
-            <span className="bg-purple-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">Coming Soon</span>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold text-gray-400 mb-1">
+              <Link to="/" className="hover:text-gray-700">Home</Link>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <Link to="/labs" className="hover:text-gray-700">Labs</Link>
+              <ChevronRight className="w-3.5 h-3.5" />
+              <span className="text-purple-600">Studio Backdrops</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight flex items-center gap-2.5">
+              <span>Studio Backdrop Swap</span>
+              <span className="text-[11px] font-black uppercase bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded-full">
+                Live Beta
+              </span>
+            </h1>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-gray-900 leading-[1.1] mb-6">
-            Transport your subject <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-600 via-pink-600 to-amber-600">
-              to any place in the world.
-            </span>
-          </h1>
-
-          <p className="text-base sm:text-lg text-gray-500 font-medium leading-relaxed max-w-2xl mx-auto">
-            Generate bespoke, commercial-grade 3D virtual environments that match your subject's lighting angle, shadows, and color palette automatically.
-          </p>
+          {uploadedImage && (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadedImage(null);
+                setCutoutUrl(null);
+                setComposedUrl(null);
+              }}
+              className="px-3.5 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-bold text-gray-700 cursor-pointer"
+            >
+              Upload New Photo
+            </button>
+          )}
         </div>
 
-        {/* Interactive Studio Preview */}
-        <div className="mb-20 bg-white/80 backdrop-blur-2xl rounded-[2.5rem] border border-white shadow-[0_20px_50px_rgba(0,0,0,0.06)] p-6 sm:p-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            
-            {/* Visual Viewport */}
-            <div className="lg:col-span-7">
-              <div className="relative rounded-3xl overflow-hidden aspect-[16/10] bg-slate-900 border-4 border-white shadow-2xl group">
-                <img
-                  src={activeScene.image}
-                  alt={activeScene.name}
-                  className="w-full h-full object-cover transition-all duration-700 group-hover:scale-105"
-                />
-                
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+        {!uploadedImage ? (
+          <div className="max-w-3xl mx-auto space-y-4">
+            <ImageUploader onImageUpload={handleImageUpload} />
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white/85 rounded-2xl border border-gray-200/80 px-4 py-3 text-xs">
+              <span className="font-semibold text-gray-600">
+                Automatically isolates your portrait and places it in sleek studio gradients or custom scenes.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  handleImageUpload({
+                    preview: SAMPLE_BG_IMG,
+                    name: 'sample-portrait.webp',
+                    type: 'image/webp',
+                  })
+                }
+                className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold cursor-pointer"
+              >
+                Try Sample Photo →
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Viewport */}
+              <div className="lg:col-span-7 bg-white/95 rounded-3xl border border-gray-200/80 shadow-lg p-3 sm:p-5 flex items-center justify-center min-h-[340px]">
+                <div className="relative rounded-2xl overflow-hidden shadow-xl max-h-[62vh] bg-slate-900/5">
+                  <img
+                    src={composedUrl || uploadedImage.preview}
+                    alt="Studio backdrop composite"
+                    className="max-h-[58vh] max-w-full w-auto h-auto object-contain block"
+                  />
+                  {isProcessing && (
+                    <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-xs flex flex-col items-center justify-center text-white gap-2">
+                      <Loader2 className="w-7 h-7 animate-spin text-purple-400" />
+                      <span className="text-xs font-extrabold">Cutting out subject...</span>
+                    </div>
+                  )}
+                </div>
+              </div>
 
-                <div className="absolute bottom-6 left-6 right-6 flex items-center justify-between text-white">
+              {/* Scene Controls */}
+              <div className="lg:col-span-5 bg-white/95 rounded-3xl border border-gray-200/80 shadow-lg p-4 sm:p-5 space-y-4">
+                <div>
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-2">
+                    Curated Studio Scenes
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {STUDIO_SCENES.map((scene) => {
+                      const active = !customBgUrl && activeScene.id === scene.id;
+                      return (
+                        <button
+                          key={scene.id}
+                          type="button"
+                          onClick={() => {
+                            setCustomBgUrl(null);
+                            setActiveScene(scene);
+                          }}
+                          className={`p-2 rounded-2xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'border-purple-600 ring-2 ring-purple-500/20 bg-purple-50/40'
+                              : 'border-gray-200 hover:border-gray-300 bg-white'
+                          }`}
+                        >
+                          <div
+                            className="w-full h-7 rounded-lg mb-1.5 border border-black/5"
+                            style={{
+                              background: `linear-gradient(135deg, ${scene.stops[0]}, ${scene.stops[1]}, ${scene.stops[2]})`,
+                            }}
+                          />
+                          <div className="text-xs font-extrabold text-gray-900 truncate">{scene.name}</div>
+                          <div className="text-[10px] text-gray-500 truncate">{scene.vibe}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom Background Upload */}
+                <div>
+                  <input
+                    ref={customBgInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCustomBgSelect}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => customBgInputRef.current?.click()}
+                    className="w-full py-2 rounded-xl border border-dashed border-purple-300 bg-purple-50/60 hover:bg-purple-100/70 text-purple-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{customBgUrl ? 'Change Custom Background Image' : 'Upload Custom Background Photo'}</span>
+                  </button>
+                </div>
+
+                {/* Fine Tune */}
+                <div className="grid grid-cols-2 gap-3 pt-1">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">{activeScene.vibe}</span>
-                    <h4 className="text-lg font-black text-white">{activeScene.name}</h4>
+                    <div className="flex justify-between text-[11px] font-bold text-gray-600 mb-1">
+                      <span>Subject Scale</span>
+                      <span>{subjectScale}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={115}
+                      value={subjectScale}
+                      onChange={(e) => setSubjectScale(Number(e.target.value))}
+                      className="w-full accent-purple-600"
+                    />
                   </div>
-                  <div className="bg-white/20 backdrop-blur-md px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-300" />
-                    <span>Raytraced Lighting</span>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => setAddShadow(!addShadow)}
+                      className={`w-full py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                        addShadow
+                          ? 'bg-purple-50 border-purple-300 text-purple-800'
+                          : 'bg-white border-gray-200 text-gray-600'
+                      }`}
+                    >
+                      {addShadow ? '✓ Studio Shadow On' : 'No Drop Shadow'}
+                    </button>
                   </div>
+                </div>
+
+                {/* Download */}
+                <div className="pt-2 border-t border-gray-100 space-y-2">
+                  <button
+                    type="button"
+                    disabled={isProcessing || !composedUrl}
+                    onClick={() => handleDownload('jpg')}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white font-bold text-sm shadow-lg shadow-purple-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Studio JPG</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessing || !composedUrl}
+                    onClick={() => handleDownload('png')}
+                    className="w-full py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-bold text-gray-700 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Download High-Res PNG</span>
+                  </button>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[11px] font-semibold text-emerald-900 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>100% browser-rendered — works offline once loaded.</span>
                 </div>
               </div>
             </div>
 
-            {/* Scene Selector */}
-            <div className="lg:col-span-5 space-y-3">
-              <h3 className="text-xl font-extrabold text-gray-900 mb-2">Select a Virtual Environment</h3>
-              {SCENES.map((scene) => {
-                const isSelected = activeScene.id === scene.id;
-                return (
-                  <div
-                    key={scene.id}
-                    onClick={() => setActiveScene(scene)}
-                    className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                      isSelected 
-                        ? 'border-purple-500 bg-purple-50/70 shadow-md ring-1 ring-purple-500/20' 
-                        : 'border-gray-200 bg-white hover:border-gray-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <h4 className="text-sm font-bold text-gray-900">{scene.name}</h4>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'}`}>
-                        {scene.vibe}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 font-medium leading-relaxed">{scene.desc}</p>
-                  </div>
-                );
-              })}
-            </div>
-
+            <PostActionBar
+              currentPath="/ai-background-generator"
+              getTransferImage={() => composedUrl}
+            />
           </div>
-        </div>
-
-        {/* Feature Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-20">
-          <div className="bg-white/80 backdrop-blur-xl rounded-3xl p-6 sm:p-8 border border-white shadow-md">
-            <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center mb-4">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-gray-900 mb-2">Relighting Engine</h3>
-            <p className="text-xs sm:text-sm text-gray-500 leading-relaxed font-medium">
-              Calculates specular bounce light from your newly chosen environment directly onto your subject's face, clothes, and hair for 100% realistic blending.
-            </p>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur-xl rounded-3xl p-6 sm:p-8 border border-white shadow-md">
-            <div className="w-12 h-12 rounded-2xl bg-pink-50 text-pink-600 flex items-center justify-center mb-4">
-              <Wand2 className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-gray-900 mb-2">Natural Depth of Field</h3>
-            <p className="text-xs sm:text-sm text-gray-500 leading-relaxed font-medium">
-              Simulates f/1.4 to f/2.8 DSLR lens aperture blur to create creamy, professional background bokeh while keeping your subject tack-sharp.
-            </p>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur-xl rounded-3xl p-6 sm:p-8 border border-white shadow-md">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4">
-              <Palette className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-gray-900 mb-2">Text-to-Scene Prompts</h3>
-            <p className="text-xs sm:text-sm text-gray-500 leading-relaxed font-medium">
-              Can't find the exact scene? Type any description like "cozy rainy cabin window with steaming coffee" and watch the AI craft it instantly.
-            </p>
-          </div>
-        </div>
-
-        {/* Waitlist Form */}
-        <div className="mb-20">
-          <WaitlistCard 
-            featureName="AI Background Generator" 
-            featureKey="bg_generator" 
-            spotsLeft={38} 
-            bonusCredits={50} 
-          />
-        </div>
-
+        )}
       </div>
     </div>
   );

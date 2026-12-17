@@ -7,6 +7,8 @@ import {
 import toast from 'react-hot-toast'
 import SEO from './SEO'
 import { trackEvent } from '../utils/analytics'
+import { useToolIntegration } from '../utils/useToolIntegration'
+import PostActionBar from '../components/common/PostActionBar'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
 
@@ -129,6 +131,8 @@ const BackgroundRemover = () => {
     },
     [handleImageUpload]
   )
+
+  useToolIntegration(Boolean(originalImage), handleImageUpload)
 
   const resetAll = useCallback(() => {
     if (progressTimerRef.current) clearInterval(progressTimerRef.current)
@@ -852,6 +856,19 @@ const BackgroundRemover = () => {
                 )}
               </div>
             </div>
+
+            <PostActionBar
+              currentPath="/background-remover"
+              getTransferImage={async () => {
+                if (!processedImage) return originalImage?.preview || null
+                const c = await renderExportCanvas('png')
+                return c.toDataURL('image/png', 1.0)
+              }}
+              primaryLabel="Download Cutout PNG"
+              onPrimaryDownload={() => handleDownload('png')}
+              primaryDisabled={!processedImage || isProcessing}
+              accentGradient="from-gray-900 to-slate-900"
+            />
           </section>
         )}
 

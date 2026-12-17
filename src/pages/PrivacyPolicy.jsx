@@ -29,29 +29,17 @@ const PrivacyPolicy = () => {
           <div className="prose prose-lg max-w-none">
             <div className="bg-white rounded-xl shadow-lg p-8 space-y-6">
               <section>
-                <h2 className="text-2xl font-bold mb-4">1. Information We Collect</h2>
-                <p>We collect information you provide directly to us, such as when you upload images to our service. This includes:</p>
+                <h2 className="text-2xl font-bold mb-4">1. Information We Process</h2>
+                <p>Uploadio runs image processing tools directly inside your own web browser (client-side via HTML5 Canvas and WebAssembly). We do not upload your photos to remote servers for storage:</p>
                 <ul className="list-disc pl-6 mt-2 space-y-2">
-                  <li>Images you upload for processing</li>
-                  <li>Usage data and analytics</li>
-                  <li>Device information and browser type</li>
+                  <li>Photos and signatures selected in our tools stay strictly in your device memory.</li>
+                  <li>Basic aggregated usage analytics (page views and anonymous feature events) help us improve tool speed.</li>
                 </ul>
               </section>
 
               <section>
-                <h2 className="text-2xl font-bold mb-4">2. How We Use Your Information</h2>
-                <p>We use the information we collect to:</p>
-                <ul className="list-disc pl-6 mt-2 space-y-2">
-                  <li>Process and edit your images</li>
-                  <li>Improve our AI models and services</li>
-                  <li>Analyze usage patterns and optimize performance</li>
-                  <li>Respond to your questions and support requests</li>
-                </ul>
-              </section>
-
-              <section>
-                <h2 className="text-2xl font-bold mb-4">3. Data Retention</h2>
-                <p>Your uploaded images are automatically deleted from our servers within 1 hour after processing. We do not store your images permanently or use them for any purpose other than the immediate processing you request.</p>
+                <h2 className="text-2xl font-bold mb-4">2. Zero Server Photo Storage</h2>
+                <p>Because processing occurs locally in your browser, your passport photos, selfies, and documents are never transmitted to or saved on Uploadio servers. Refreshing or closing the tab clears your temporary workspace automatically.</p>
               </section>
 
               <section>
@@ -93,7 +81,7 @@ const PrivacyPolicy = () => {
               <section>
                 <h2 className="text-2xl font-bold mb-4">10. Contact Us</h2>
                 <p>If you have questions about this privacy policy, please contact us at:</p>
-                <p className="mt-2">Email: privacy@Uploadio.com</p>
+                <p className="mt-2">Email: privacy@uploadio.in</p>
               </section>
             </div>
           </div>

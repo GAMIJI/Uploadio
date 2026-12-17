@@ -4,17 +4,20 @@ import {
   Image as ImageIcon, Loader2, Sliders, Upload, Undo2, ZoomIn, RotateCw,
   Grid, Printer, FileImage, Palette, Sun, Contrast, Droplet, Eye, X, Shield,
   Zap, Eraser, CheckCircle, Type, FileText, HelpCircle, Lightbulb, Globe,
-  ChevronRight, ScanFace, RefreshCw, ArrowLeft, ArrowRight
+  ChevronRight, ScanFace, RefreshCw, ArrowLeft, ArrowRight, PenTool
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SEO from '../pages/SEO';
 import { trackEvent } from '../utils/analytics';
+import { useToolIntegration } from '../utils/useToolIntegration';
+import PostActionBar from '../components/common/PostActionBar';
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas';
 import { TipsModal } from '../components/passport/TipsModal';
 
 // Lazy-load heavy modules only when needed
 const PrintSheetGenerator = lazy(() => import('../components/PrintSheetGenerator'));
 const ImageUploader = lazy(() => import('../components/ImageUploader'));
+const SignaturePadModal = lazy(() => import('../components/SignaturePadModal'));
 
 export const COUNTRY_PRESETS = [
   { id: 'in-passport', name: 'India Passport', flag: '🇮🇳', size: '35×45 mm', w: 35, h: 45, unit: 'mm', ratio: '35:45', bg: '#FFFFFF', note: 'White background • 70–80% face' },
@@ -24,6 +27,7 @@ export const COUNTRY_PRESETS = [
   { id: 'pan-card', name: 'PAN Card', flag: '💳', size: '30×35 mm', w: 30, h: 35, unit: 'mm', ratio: '30:35', bg: '#FFFFFF', note: 'White backdrop • Sharp face' },
   { id: 'aadhaar', name: 'Aadhaar Card', flag: '🆔', size: '25×30 mm', w: 25, h: 30, unit: 'mm', ratio: '25:30', bg: '#FFFFFF', note: 'Compact ID format' },
   { id: 'ssc-exam', name: 'Exam (Name + Date)', flag: '📝', size: '35×45 mm', w: 35, h: 45, unit: 'mm', ratio: '35:45', bg: '#FFFFFF', autoNameDate: true, defaultMaxKb: 50, note: 'SSC / UPSC / NEET (<50 KB)' },
+  { id: 'signature', name: 'Signature (SSC/PAN)', flag: '✍️', size: '50×20 mm', w: 50, h: 20, unit: 'mm', ratio: '5:2', bg: '#FFFFFF', defaultMaxKb: 20, isSignature: true, note: 'White paper • Crisp ink (<20 KB)' },
 ];
 
 const BACKDROP_SWATCHES = [
@@ -55,25 +59,66 @@ const getCenteredCrop = (imgW, imgH, ratioStr = '35:45') => {
 
   let width, height;
   if (!targetRatio) {
-    width = imgW * 0.78;
-    height = imgH * 0.78;
+    width = imgW * 0.84;
+    height = imgH * 0.84;
   } else {
-    width = imgW * 0.8;
+    width = imgW * 0.84;
     height = width / targetRatio;
-    if (height > imgH * 0.85) {
-      height = imgH * 0.85;
+    if (height > imgH * 0.88) {
+      height = imgH * 0.88;
       width = height * targetRatio;
     }
-    if (width > imgW * 0.85) {
-      width = imgW * 0.85;
+    if (width > imgW * 0.88) {
+      width = imgW * 0.88;
       height = width / targetRatio;
     }
   }
 
   const x = Math.max(0, (imgW - width) / 2);
-  // Bias slightly upward so heads are nicely framed in portrait shots
-  const y = Math.max(0, Math.min(imgH - height, (imgH - height) * 0.35));
+  // Keep top headroom intact so hair/forehead are never clipped in portrait shots
+  const y = Math.max(0, Math.min(imgH - height, (imgH - height) * 0.14));
   return { width, height, x, y };
+};
+
+const adaptCropToAspectRatio = (curPos, curSize, imgW, imgH, ratioStr) => {
+  if (!imgW || !imgH || !curSize?.width || !curSize?.height) {
+    return getCenteredCrop(imgW, imgH, ratioStr);
+  }
+
+  let targetRatio = null;
+  if (ratioStr && ratioStr !== 'Free') {
+    const [rw, rh] = ratioStr.split(':').map(Number);
+    if (rw > 0 && rh > 0) targetRatio = rw / rh;
+  }
+
+  let newW = curSize.width;
+  let newH = curSize.height;
+
+  if (targetRatio) {
+    const area = Math.max(1600, curSize.width * curSize.height);
+    newH = Math.sqrt(area / targetRatio);
+    newW = newH * targetRatio;
+
+    if (newW > imgW) {
+      newW = imgW;
+      newH = newW / targetRatio;
+    }
+    if (newH > imgH) {
+      newH = imgH;
+      newW = newH * targetRatio;
+    }
+  }
+
+  newW = Math.max(40, Math.min(imgW, newW));
+  newH = Math.max(40, Math.min(imgH, newH));
+
+  const cx = curPos.x + curSize.width / 2;
+  const x = Math.max(0, Math.min(imgW - newW, cx - newW / 2));
+  // Anchor mostly to the top edge (15% delta) so headroom above the face stays preserved
+  const rawY = curPos.y - (newH - curSize.height) * 0.15;
+  const y = Math.max(0, Math.min(imgH - newH, rawY));
+
+  return { width: newW, height: newH, x, y };
 };
 
 const getAspectRatioString = (width, height) => {
@@ -155,18 +200,27 @@ const loadImage = (src) =>
     img.src = src;
   });
 
-export default function PassportPhotoMaker() {
+export default function PassportPhotoMaker({
+  defaultPresetId = 'in-passport',
+  pageHeading = 'AI Passport Studio',
+  seoTitle = 'Free AI Passport Photo Studio — Fast, Private & Official Specs',
+  seoDescription = 'Make official passport, visa, PAN, signature, and exam photos in seconds. Auto crop to country presets, remove background to pure white, compress under 50 KB, and generate 4x6 print sheets.',
+  seoUrl = '/passport-photo-maker',
+} = {}) {
+  const initialPreset = COUNTRY_PRESETS.find((p) => p.id === defaultPresetId) || COUNTRY_PRESETS[0];
+
   // Upload & Tab Navigation
   const [uploadedImage, setUploadedImage] = useState(null);
   const [activeTab, setActiveTab] = useState('crop'); // 'crop' | 'bg' | 'adjust' | 'export'
   const [showTipsModal, setShowTipsModal] = useState(false);
   const [showPrintSheet, setShowPrintSheet] = useState(false);
+  const [showSignaturePad, setShowSignaturePad] = useState(false);
 
   // Preset & Physical Dimensions
-  const [selectedPresetId, setSelectedPresetId] = useState('in-passport');
-  const [passportWidth, setPassportWidth] = useState(35);
-  const [passportHeight, setPassportHeight] = useState(45);
-  const [passportUnit, setPassportUnit] = useState('mm');
+  const [selectedPresetId, setSelectedPresetId] = useState(initialPreset.id);
+  const [passportWidth, setPassportWidth] = useState(initialPreset.w);
+  const [passportHeight, setPassportHeight] = useState(initialPreset.h);
+  const [passportUnit, setPassportUnit] = useState(initialPreset.unit);
 
   // Processed Caches
   const [cropResult, setCropResult] = useState(null);
@@ -186,9 +240,12 @@ export default function PassportPhotoMaker() {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
   const [cropSize, setCropSize] = useState({ width: 300, height: 385 });
-  const [cropAspectRatio, setCropAspectRatio] = useState('35:45');
+  const [cropAspectRatio, setCropAspectRatio] = useState(initialPreset.ratio || '35:45');
   const [showGrid, setShowGrid] = useState(true);
-  const [showBiometricGuide, setShowBiometricGuide] = useState(true);
+  const [showBiometricGuide, setShowBiometricGuide] = useState(!initialPreset.isSignature);
+  const [faceMetrics, setFaceMetrics] = useState(null);
+  const [isDetectingFace, setIsDetectingFace] = useState(false);
+  const [noFaceBlocked, setNoFaceBlocked] = useState(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -226,6 +283,7 @@ export default function PassportPhotoMaker() {
   const lastEraserPos = useRef({ x: 0, y: 0 });
   const hasErasedRef = useRef(false);
   const eraserRafRef = useRef(null);
+  const hasCustomCropRef = useRef(false);
 
   const activePreset = useMemo(
     () => COUNTRY_PRESETS.find((p) => p.id === selectedPresetId) || COUNTRY_PRESETS[0],
@@ -243,36 +301,43 @@ export default function PassportPhotoMaker() {
 
   // --- PRESET & UPLOAD HANDLERS ---
 
-  const applyAspectRatioToBox = useCallback(async (ratio, dims = originalImageDimensions) => {
+  const applyAspectRatioToBox = useCallback(async (ratio, dims = originalImageDimensions, forceReset = false) => {
     const nextRatio = ratio === 'Free' ? null : ratio;
+
+    // If aspect ratio didn't actually change and crop already exists, keep user's crop & cutout intact
+    if (!forceReset && nextRatio === cropAspectRatio && dims.width > 0 && dims.height > 0 && cropSize.width > 0) {
+      return;
+    }
+
+    if (forceReset) {
+      hasCustomCropRef.current = false;
+    }
+
     setCropAspectRatio(nextRatio);
     setIsCropDirty(true);
 
     if (dims.width > 0 && dims.height > 0) {
-      const centered = getCenteredCrop(dims.width, dims.height, nextRatio);
-      setCropSize({ width: centered.width, height: centered.height });
-      setCropPosition({ x: centered.x, y: centered.y });
+      const nextBox = !forceReset && hasCustomCropRef.current
+        ? adaptCropToAspectRatio(cropPosition, cropSize, dims.width, dims.height, nextRatio)
+        : getCenteredCrop(dims.width, dims.height, nextRatio);
+
+      setCropSize({ width: nextBox.width, height: nextBox.height });
+      setCropPosition({ x: nextBox.x, y: nextBox.y });
 
       if (uploadedImage?.preview && activeTab !== 'crop') {
         try {
           const img = await loadImage(uploadedImage.preview);
           const canvas = document.createElement('canvas');
-          canvas.width = Math.max(10, Math.round(centered.width));
-          canvas.height = Math.max(10, Math.round(centered.height));
+          const sx = Math.max(0, Math.round(nextBox.x));
+          const sy = Math.max(0, Math.round(nextBox.y));
+          const sw = Math.max(10, Math.min(img.width - sx, Math.round(nextBox.width)));
+          const sh = Math.max(10, Math.min(img.height - sy, Math.round(nextBox.height)));
+          canvas.width = sw;
+          canvas.height = sh;
           const ctx = canvas.getContext('2d');
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(
-            img,
-            Math.max(0, Math.round(centered.x)),
-            Math.max(0, Math.round(centered.y)),
-            canvas.width,
-            canvas.height,
-            0,
-            0,
-            canvas.width,
-            canvas.height
-          );
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
           setCropResult(canvas.toDataURL('image/png', 1.0));
           setIsCropDirty(false);
           setBgRemovedResult(null);
@@ -282,14 +347,76 @@ export default function PassportPhotoMaker() {
         }
       }
     }
-  }, [originalImageDimensions, uploadedImage, activeTab]);
+  }, [originalImageDimensions, uploadedImage, activeTab, cropAspectRatio, cropPosition, cropSize]);
+
+  const clearUploadedAsset = useCallback(() => {
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    if (uploadedImage?.preview?.startsWith('blob:')) {
+      URL.revokeObjectURL(uploadedImage.preview);
+    }
+    hasCustomCropRef.current = false;
+    setFaceMetrics(null);
+    setIsDetectingFace(false);
+    setNoFaceBlocked(false);
+    setUploadedImage(null);
+    setImageLoaded(false);
+    setOriginalImageDimensions({ width: 0, height: 0 });
+    setCropResult(null);
+    setIsCropDirty(true);
+    setBgRemovedResult(null);
+    setUseCutout(false);
+    setPrintPreviewImage(null);
+    setIsProcessing(false);
+    setShowPrintSheet(false);
+    setIsEraserMode(false);
+    setEraserHistory([]);
+    setZoom(100);
+    setRotation(0);
+    setBrightness(0);
+    setContrast(0);
+    setSaturation(0);
+    setAutoEnhanced(false);
+    setActiveTab('crop');
+  }, [uploadedImage]);
 
   const applyPreset = useCallback((preset, silent = false) => {
+    const prevPreset = COUNTRY_PRESETS.find((p) => p.id === selectedPresetId);
+    const switchingSignatureMode = Boolean(prevPreset?.isSignature) !== Boolean(preset.isSignature);
+
+    if (switchingSignatureMode && uploadedImage) {
+      clearUploadedAsset();
+    }
+
     setSelectedPresetId(preset.id);
     setPassportWidth(preset.w);
     setPassportHeight(preset.h);
     setPassportUnit(preset.unit);
     if (preset.bg) setBgColor(preset.bg);
+    setShowBiometricGuide(!preset.isSignature);
+
+    if (preset.isSignature) {
+      setContrast(30);
+      setBrightness(12);
+      setSaturation(-100);
+      setAutoEnhanced(true);
+      setEnableNameDate(false);
+      setTargetMaxKb(preset.defaultMaxKb || 20);
+      setActiveTab((prev) => (prev === 'bg' ? 'crop' : prev));
+    } else {
+      if (switchingSignatureMode) {
+        setContrast(0);
+        setBrightness(0);
+        setSaturation(0);
+        setAutoEnhanced(false);
+        setTargetMaxKb(preset.defaultMaxKb || null);
+      } else if (preset.defaultMaxKb) {
+        setTargetMaxKb(preset.defaultMaxKb);
+      }
+      if (!preset.autoNameDate) {
+        setEnableNameDate(false);
+      }
+    }
+
     if (preset.autoNameDate) {
       setEnableNameDate(true);
       if (!photoDate) {
@@ -297,14 +424,24 @@ export default function PassportPhotoMaker() {
         setPhotoDate(today);
       }
     }
-    if (preset.defaultMaxKb) {
-      setTargetMaxKb(preset.defaultMaxKb);
-    }
+
     applyAspectRatioToBox(preset.ratio);
     if (!silent) {
-      toast.success(`${preset.name} (${preset.size}) selected`, { icon: preset.flag });
+      toast.success(
+        switchingSignatureMode
+          ? `${preset.name} ready — upload or draw a new ${preset.isSignature ? 'signature' : 'photo'}`
+          : `${preset.name} (${preset.size}) selected`,
+        { icon: preset.flag }
+      );
     }
-  }, [applyAspectRatioToBox, photoDate]);
+  }, [selectedPresetId, uploadedImage, clearUploadedAsset, applyAspectRatioToBox, photoDate]);
+
+  useEffect(() => {
+    const found = COUNTRY_PRESETS.find((p) => p.id === defaultPresetId);
+    if (found) {
+      applyPreset(found, true);
+    }
+  }, [defaultPresetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleImageUpload = useCallback((image) => {
     if (!image?.preview) {
@@ -314,6 +451,10 @@ export default function PassportPhotoMaker() {
     if (uploadedImage?.preview?.startsWith('blob:')) {
       URL.revokeObjectURL(uploadedImage.preview);
     }
+    hasCustomCropRef.current = false;
+    setFaceMetrics(null);
+    setIsDetectingFace(false);
+    setNoFaceBlocked(false);
     setUploadedImage(image);
     setImageLoaded(false);
     setOriginalImageDimensions({ width: 0, height: 0 });
@@ -335,42 +476,66 @@ export default function PassportPhotoMaker() {
     toast.success('Demo portrait loaded!', { icon: '⚡' });
   }, [handleImageUpload]);
 
-  const handleStartOver = useCallback(() => {
-    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-    if (uploadedImage?.preview?.startsWith('blob:')) {
-      URL.revokeObjectURL(uploadedImage.preview);
-    }
-    setUploadedImage(null);
-    setCropResult(null);
-    setIsCropDirty(true);
-    setBgRemovedResult(null);
-    setUseCutout(false);
-    setPrintPreviewImage(null);
-    setIsProcessing(false);
-    setShowPrintSheet(false);
-    setIsEraserMode(false);
-    setEraserHistory([]);
-    setZoom(100);
-    setRotation(0);
-    setBrightness(0);
-    setContrast(0);
-    setSaturation(0);
-    setAutoEnhanced(false);
-    setActiveTab('crop');
-  }, [uploadedImage]);
+  useToolIntegration(Boolean(uploadedImage), handleImageUpload);
+
+  const handleStartOver = clearUploadedAsset;
 
   // --- CROP ENGINE ---
 
+  const runAutoFaceCenter = useCallback(async (imgEl, imgW, imgH, ratio, silent = false) => {
+    if (!imgEl || !imgW || !imgH) return false;
+    setIsDetectingFace(true);
+    try {
+      const { analyzePortraitFace, computeBiometricPassportCrop } = await import('../services/faceDetection');
+      const analysis = await analyzePortraitFace(imgEl);
+      if (analysis.status === 'no_face') {
+        setShowBiometricGuide(false);
+        setNoFaceBlocked(true);
+        toast.error('No human face detected! Please upload a front-facing portrait photo.', {
+          id: 'no-face-guard',
+        });
+        return false;
+      }
+      if (analysis.status !== 'found' || !analysis.face) {
+        if (!silent) toast('Face detector offline — drag the frame manually.', { icon: 'ℹ️' });
+        return false;
+      }
+      const nextCrop = computeBiometricPassportCrop(analysis.face, imgW, imgH, ratio);
+      if (!nextCrop) return false;
+      setCropSize({ width: nextCrop.width, height: nextCrop.height });
+      setCropPosition({ x: nextCrop.x, y: nextCrop.y });
+      setFaceMetrics({ headTiltDeg: nextCrop.headTiltDeg, confidence: nextCrop.confidence });
+      setNoFaceBlocked(false);
+      setShowBiometricGuide(true);
+      setIsCropDirty(true);
+      if (!silent) {
+        hasCustomCropRef.current = true;
+        toast.success('Face auto-centered to passport standards!', { icon: '🎯' });
+      }
+      return true;
+    } catch {
+      if (!silent) toast.error('Could not run face detection.');
+      return false;
+    } finally {
+      setIsDetectingFace(false);
+    }
+  }, []);
+
   const onSourceImageLoad = useCallback((e) => {
-    const w = e.target.naturalWidth;
-    const h = e.target.naturalHeight;
+    const imgEl = e.target;
+    const w = imgEl.naturalWidth;
+    const h = imgEl.naturalHeight;
     setOriginalImageDimensions({ width: w, height: h });
     const centered = getCenteredCrop(w, h, cropAspectRatio);
     setCropSize({ width: centered.width, height: centered.height });
     setCropPosition({ x: centered.x, y: centered.y });
     setIsCropDirty(true);
     setImageLoaded(true);
-  }, [cropAspectRatio]);
+
+    if (!activePreset?.isSignature) {
+      runAutoFaceCenter(imgEl, w, h, cropAspectRatio, true);
+    }
+  }, [cropAspectRatio, activePreset, runAutoFaceCenter]);
 
   const getRenderedImageMetrics = useCallback(() => {
     if (!imageRef.current || originalImageDimensions.width === 0) return null;
@@ -428,6 +593,7 @@ export default function PassportPhotoMaker() {
           x: Math.max(0, Math.min(dragStartCropPos.x + dx, originalImageDimensions.width - cropSize.width)),
           y: Math.max(0, Math.min(dragStartCropPos.y + dy, originalImageDimensions.height - cropSize.height)),
         });
+        hasCustomCropRef.current = true;
         setIsCropDirty(true);
       } else if (isResizing && resizeDirection) {
         const dx = mousePos.x - resizeStart.x;
@@ -484,6 +650,7 @@ export default function PassportPhotoMaker() {
         if (newW >= 40 && newH >= 40) {
           setCropSize({ width: newW, height: newH });
           setCropPosition({ x: newX, y: newY });
+          hasCustomCropRef.current = true;
           setIsCropDirty(true);
         }
       }
@@ -545,6 +712,12 @@ export default function PassportPhotoMaker() {
   }, [uploadedImage, isCropDirty, cropResult, cropSize, cropPosition, bgRemovedResult]);
 
   const handleTabSwitch = useCallback(async (tabId) => {
+    if (tabId !== 'crop' && noFaceBlocked && !activePreset?.isSignature) {
+      toast.error('Please upload a portrait photo or choose "Continue manually anyway" first.', {
+        id: 'no-face-guard',
+      });
+      return;
+    }
     if (tabId !== 'crop' && uploadedImage && (isCropDirty || !cropResult)) {
       try {
         await ensureCropped();
@@ -554,7 +727,7 @@ export default function PassportPhotoMaker() {
     }
     if (tabId !== 'bg') setIsEraserMode(false);
     setActiveTab(tabId);
-  }, [uploadedImage, isCropDirty, cropResult, ensureCropped]);
+  }, [uploadedImage, isCropDirty, cropResult, ensureCropped, noFaceBlocked, activePreset]);
 
   // --- AI BACKGROUND REMOVAL ---
 
@@ -788,6 +961,12 @@ export default function PassportPhotoMaker() {
   }, [ensureCropped, useCutout, bgRemovedResult, bgColor, rotation, zoom, brightness, contrast, saturation, enableNameDate, personName, photoDate, fontSize]);
 
   const handleDownload = useCallback(async (format = 'jpg') => {
+    if (noFaceBlocked && !activePreset?.isSignature) {
+      toast.error('Please upload a portrait photo or choose "Continue manually anyway" first.', {
+        id: 'no-face-guard',
+      });
+      return;
+    }
     setIsProcessing(true);
     try {
       const { dataUrl, sizeKb } = await buildFinalAsset({
@@ -807,9 +986,15 @@ export default function PassportPhotoMaker() {
     } finally {
       setIsProcessing(false);
     }
-  }, [buildFinalAsset, targetMaxKb, activePreset]);
+  }, [buildFinalAsset, targetMaxKb, activePreset, noFaceBlocked]);
 
   const handleDownloadPdf = useCallback(async () => {
+    if (noFaceBlocked && !activePreset?.isSignature) {
+      toast.error('Please upload a portrait photo or choose "Continue manually anyway" first.', {
+        id: 'no-face-guard',
+      });
+      return;
+    }
     setIsProcessing(true);
     try {
       const { dataUrl } = await buildFinalAsset({ format: 'jpg', maxKb: null });
@@ -830,9 +1015,15 @@ export default function PassportPhotoMaker() {
     } finally {
       setIsProcessing(false);
     }
-  }, [buildFinalAsset, passportUnit, passportWidth, passportHeight, activePreset]);
+  }, [buildFinalAsset, passportUnit, passportWidth, passportHeight, activePreset, noFaceBlocked]);
 
   const handleOpenPrintSheet = useCallback(async () => {
+    if (noFaceBlocked && !activePreset?.isSignature) {
+      toast.error('Please upload a portrait photo or choose "Continue manually anyway" first.', {
+        id: 'no-face-guard',
+      });
+      return;
+    }
     setIsProcessing(true);
     try {
       const { dataUrl } = await buildFinalAsset({ format: 'jpg', maxKb: null });
@@ -887,35 +1078,44 @@ export default function PassportPhotoMaker() {
     };
   }, [passportWidth, passportHeight, passportUnit]);
 
-  const studioTabs = [
-    { id: 'crop', label: 'Crop & Size', icon: CropIcon },
-    { id: 'bg', label: 'Background', icon: Wand2 },
-    { id: 'adjust', label: 'Light & Text', icon: Sliders },
-    { id: 'export', label: 'Export & Print', icon: Download },
-  ];
+  const isSignatureMode = Boolean(activePreset?.isSignature);
+  const isFaceBlocked = noFaceBlocked && !isSignatureMode;
+
+  const studioTabs = isSignatureMode
+    ? [
+        { id: 'crop', label: 'Crop & Size', icon: CropIcon },
+        { id: 'adjust', label: 'Ink Clean', icon: Sliders },
+        { id: 'export', label: 'Export <20 KB', icon: Download },
+      ]
+    : [
+        { id: 'crop', label: 'Crop & Size', icon: CropIcon },
+        { id: 'bg', label: 'Background', icon: Wand2 },
+        { id: 'adjust', label: 'Light & Text', icon: Sliders },
+        { id: 'export', label: 'Export & Print', icon: Download },
+      ];
 
   // --- SEO STRUCTURED DATA ---
   const structuredData = useMemo(
     () => [
       generateWebApplicationSchema(
-        'Uploadio Passport Photo Studio',
-        '/passport-photo-maker',
-        'Make official passport, visa, PAN, and exam photos in seconds. Auto crop to country presets, remove background to pure white, compress under 50 KB, and generate 4x6 print sheets.'
+        pageHeading,
+        seoUrl,
+        seoDescription
       ),
       generateBreadcrumbSchema([
         { name: 'Home', url: '/' },
-        { name: 'Passport Photo Maker', url: '/passport-photo-maker' },
+        { name: pageHeading, url: seoUrl },
       ]),
     ],
-    []
+    [pageHeading, seoUrl, seoDescription]
   );
 
   return (
     <>
       <SEO
-        title="Free AI Passport Photo Studio — Fast, Private & Official Specs"
-        description="Make official passport, visa, PAN, and exam photos in seconds. Auto crop to country presets, remove background to pure white, compress under 50 KB, and generate 4x6 print sheets."
-        url="/passport-photo-maker"
+        title={seoTitle}
+        description={seoDescription}
+        url={seoUrl}
         structuredData={structuredData}
       />
 
@@ -933,14 +1133,14 @@ export default function PassportPhotoMaker() {
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 font-sans text-gray-800">
         {!uploadedImage ? (
           /* ================= PHASE 1: ABOVE-THE-FOLD UPLOAD STUDIO ================= */
-          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-2 sm:pt-4 pb-10 space-y-4 animate-in fade-in duration-300">
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-2 sm:pt-4 pb-8 space-y-2.5 sm:space-y-4 animate-in fade-in duration-300">
             {/* Single-Row Compact Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 backdrop-blur-xl px-4 py-2.5 rounded-2xl border border-white shadow-sm">
-              <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-                  AI Passport Studio
+            <div className="flex items-center justify-between gap-2 bg-white/80 backdrop-blur-xl px-3 sm:px-4 py-2 rounded-2xl border border-white shadow-sm">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base sm:text-2xl font-black text-gray-900 tracking-tight truncate">
+                  {pageHeading}
                 </h1>
-                <span className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                <span className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
                   <Shield className="w-3 h-3 text-emerald-600" />
                   <span>100% In-Browser • Free</span>
                 </span>
@@ -949,30 +1149,31 @@ export default function PassportPhotoMaker() {
               <button
                 type="button"
                 onClick={() => setShowTipsModal(true)}
-                className="text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="text-[11px] sm:text-xs font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 sm:px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
               >
                 <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                <span>Photo Guidelines & Tips</span>
+                <span>Tips</span>
+                <span className="hidden sm:inline">&amp; Guidelines</span>
               </button>
             </div>
 
             {/* Top Main Workspace: Upload First (Zero Scroll) + Presets & Demo Beside */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
               {/* LEFT: Immediate Upload Dropzone */}
-              <div className="lg:col-span-7 bg-white/90 backdrop-blur-xl rounded-3xl p-4 sm:p-5 border border-white shadow-xl shadow-blue-500/5 flex flex-col justify-between gap-3">
+              <div className="lg:col-span-7 bg-white/90 backdrop-blur-xl rounded-3xl p-3 sm:p-5 border border-white shadow-xl shadow-blue-500/5 flex flex-col justify-between gap-2.5">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-extrabold text-gray-700 flex items-center gap-1.5">
                     <Upload className="w-3.5 h-3.5 text-blue-600" />
                     <span>Upload your portrait</span>
                   </span>
-                  <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 rounded-full">
+                  <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200/70 px-2.5 py-0.5 rounded-full truncate max-w-[165px] sm:max-w-none">
                     {activePreset.flag} {activePreset.name} ({activePreset.size})
                   </span>
                 </div>
 
                 <Suspense
                   fallback={
-                    <div className="p-10 flex justify-center">
+                    <div className="p-8 flex justify-center">
                       <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
                     </div>
                   }
@@ -982,18 +1183,18 @@ export default function PassportPhotoMaker() {
               </div>
 
               {/* RIGHT: Document Format Picker & Instant Demo */}
-              <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
-                {/* Country & Document Format */}
-                <div className="bg-white/90 backdrop-blur-xl rounded-3xl p-4 border border-white shadow-lg">
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+              <div className="lg:col-span-5 flex flex-col gap-2.5 sm:gap-3.5 justify-between">
+                {/* Country & Document Format (Horizontal pill row on mobile, 2-col grid on desktop) */}
+                <div className="bg-white/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-white shadow-lg">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
                       <Globe className="w-3.5 h-3.5 text-blue-600" />
                       Document Size
                     </span>
-                    <span className="text-[11px] font-semibold text-gray-400">1-Click Preset</span>
+                    <span className="text-[10px] sm:text-[11px] font-semibold text-gray-400">Swipe or Tap</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="flex lg:grid lg:grid-cols-2 gap-1.5 sm:gap-2 overflow-x-auto pb-1 lg:pb-0">
                     {COUNTRY_PRESETS.map((p) => {
                       const active = selectedPresetId === p.id;
                       return (
@@ -1001,7 +1202,7 @@ export default function PassportPhotoMaker() {
                           key={p.id}
                           type="button"
                           onClick={() => applyPreset(p)}
-                          className={`px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
+                          className={`shrink-0 lg:shrink px-2.5 py-1.5 sm:py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 ${
                             active
                               ? 'border-blue-600 bg-blue-50/90 text-blue-900 ring-1 ring-blue-500/30 shadow-xs'
                               : 'border-gray-200/80 bg-white hover:border-gray-300 hover:bg-gray-50 text-gray-700'
@@ -1009,8 +1210,8 @@ export default function PassportPhotoMaker() {
                         >
                           <span className="text-base leading-none shrink-0">{p.flag}</span>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold truncate">{p.name}</div>
-                            <div className="text-[10px] font-mono font-semibold text-gray-400">{p.size}</div>
+                            <div className="text-[11px] sm:text-xs font-bold whitespace-nowrap lg:truncate">{p.name}</div>
+                            <div className="text-[10px] font-mono font-semibold text-gray-400 whitespace-nowrap">{p.size}</div>
                           </div>
                         </button>
                       );
@@ -1018,59 +1219,72 @@ export default function PassportPhotoMaker() {
                   </div>
                 </div>
 
-                {/* Instant Sample Test */}
-                <div className="bg-white/90 rounded-3xl p-4 border border-white shadow-lg flex flex-col justify-between gap-2.5">
+                {/* Instant Sample / Draw Signature */}
+                <div className="bg-white/90 rounded-2xl sm:rounded-3xl p-3 sm:p-4 border border-white shadow-lg flex flex-col justify-between gap-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-                        <Zap className="w-3.5 h-3.5" />
+                      <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+                        {isSignatureMode ? <PenTool className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> : <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
                       </div>
-                      <h2 className="text-xs font-extrabold text-gray-900 uppercase tracking-wider">Try Sample Photo</h2>
+                      <h2 className="text-[11px] sm:text-xs font-extrabold text-gray-900 uppercase tracking-wider">
+                        {isSignatureMode ? 'Draw Digital Signature' : 'Try Sample Photo'}
+                      </h2>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowTipsModal(true)}
                       className="text-[11px] font-bold text-amber-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <span>Save 95% Printing</span>
+                      <span>{isSignatureMode ? 'Signature Rules' : 'Save 95% Printing'}</span>
                       <ChevronRight className="w-3 h-3" />
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  {isSignatureMode ? (
                     <button
                       type="button"
-                      onClick={() => handleUseSample('/samples/sample-1.webp')}
-                      className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
+                      onClick={() => setShowSignaturePad(true)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-slate-900 to-blue-900 hover:opacity-95 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                     >
-                      <img src="/samples/sample-1.webp" alt="Selfie demo" className="w-8 h-8 rounded-lg object-cover shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-gray-900 truncate">Selfie</div>
-                        <div className="text-[10px] text-gray-400">Outdoor</div>
-                      </div>
+                      <PenTool className="w-4 h-4 text-blue-300" />
+                      <span>Open Digital Signature Pad (Mouse / Touch)</span>
                     </button>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleUseSample('/samples/sample-1.webp')}
+                        className="flex items-center gap-2 p-1.5 sm:p-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
+                      >
+                        <img src="/samples/sample-1.webp" alt="Selfie demo" className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-gray-900 truncate">Selfie</div>
+                          <div className="text-[10px] text-gray-400">Outdoor</div>
+                        </div>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleUseSample('/samples/sample-2.webp')}
-                      className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
-                    >
-                      <img src="/samples/sample-2.webp" alt="Portrait demo" className="w-8 h-8 rounded-lg object-cover shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-gray-900 truncate">Portrait</div>
-                        <div className="text-[10px] text-gray-400">Indoor</div>
-                      </div>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleUseSample('/samples/sample-2.webp')}
+                        className="flex items-center gap-2 p-1.5 sm:p-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-gray-200 hover:border-blue-300 transition-all text-left cursor-pointer"
+                      >
+                        <img src="/samples/sample-2.webp" alt="Portrait demo" className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-gray-900 truncate">Portrait</div>
+                          <div className="text-[10px] text-gray-400">Indoor</div>
+                        </div>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           </section>
         ) : (
           /* ================= PHASE 2: ALL-IN-ONE FAST STUDIO ================= */
-          <section className="max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+          <section className="max-w-7xl mx-auto px-2.5 sm:px-6 py-2 space-y-2.5">
             {/* Top Studio Toolbar */}
-            <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
               {/* Left: Preset Indicator + Quick Switch */}
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-sm shrink-0">
@@ -1104,8 +1318,9 @@ export default function PassportPhotoMaker() {
                     <button
                       key={tab.id}
                       type="button"
+                      disabled={tab.id !== 'crop' && isFaceBlocked}
                       onClick={() => handleTabSwitch(tab.id)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         active
                           ? 'bg-white text-blue-600 shadow-xs'
                           : 'text-gray-600 hover:text-gray-900'
@@ -1140,21 +1355,35 @@ export default function PassportPhotoMaker() {
                   <span className="hidden sm:inline">New</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenPrintSheet}
-                  disabled={isProcessing}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>4×6 Print</span>
-                </button>
+                {!isSignatureMode ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenPrintSheet}
+                    disabled={isProcessing || isFaceBlocked}
+                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    title="4x6 & A4 Print Sheet"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span className="sm:hidden">Sheet</span>
+                    <span className="hidden sm:inline">4×6 Print</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowSignaturePad(true)}
+                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer"
+                    title="Draw Signature"
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>Draw Sign</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => handleDownload('jpg')}
-                  disabled={isProcessing}
-                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
+                  disabled={isProcessing || isFaceBlocked}
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {isProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                   <span>Download</span>
@@ -1162,37 +1391,59 @@ export default function PassportPhotoMaker() {
               </div>
             </div>
 
+            {/* Mobile Tab Bar (3 tabs for signature, 4 for portrait) */}
+            <div className={`grid ${isSignatureMode ? 'grid-cols-3' : 'grid-cols-4'} bg-white/95 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm p-1 gap-1 lg:hidden`}>
+              {studioTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    disabled={tab.id !== 'crop' && isFaceBlocked}
+                    onClick={() => handleTabSwitch(tab.id)}
+                    className={`py-1.5 px-1 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      active ? 'bg-blue-600 text-white shadow-xs' : 'text-gray-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tab.label.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Studio Main Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
               {/* LEFT / CENTER: Live Stage */}
-              <div className="lg:col-span-7 xl:col-span-8 bg-white/90 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-3 sm:p-5 flex flex-col items-center justify-between min-h-[380px] sm:min-h-[540px] relative overflow-hidden">
+              <div className="lg:col-span-7 xl:col-span-8 bg-white/90 backdrop-blur-xl rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-lg p-2.5 sm:p-4 flex flex-col items-center justify-between min-h-0 sm:min-h-[420px] relative overflow-hidden">
                 {/* Stage Header Info */}
-                <div className="w-full flex items-center justify-between text-xs text-gray-500 mb-2 px-1">
-                  <span className="font-semibold flex items-center gap-1.5">
+                <div className="w-full flex items-center justify-between text-[11px] sm:text-xs text-gray-500 mb-1.5 sm:mb-2 px-1 gap-2">
+                  <span className="font-semibold flex items-center gap-1.5 truncate">
                     {activeTab === 'crop' ? (
                       <>
-                        <CropIcon className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Drag corners to frame face inside biometric oval</span>
+                        <CropIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span className="truncate">Drag box to align face</span>
                       </>
                     ) : isEraserMode ? (
                       <>
-                        <Eraser className="w-3.5 h-3.5 text-purple-600" />
-                        <span>Brush over unwanted background specks</span>
+                        <Eraser className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                        <span className="truncate">Brush background specks</span>
                       </>
                     ) : (
                       <>
-                        <Eye className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Live WYSIWYG Preview</span>
+                        <Eye className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">Live WYSIWYG Preview</span>
                       </>
                     )}
                   </span>
-                  <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold">
-                    {passportWidth}×{passportHeight} {passportUnit} • {targetPixelDims.w}×{targetPixelDims.h}px
+                  <span className="font-mono text-[10px] sm:text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold shrink-0">
+                    {passportWidth}×{passportHeight}{passportUnit} • {targetPixelDims.w}×{targetPixelDims.h}px
                   </span>
                 </div>
 
                 {/* Canvas / Preview Area */}
-                <div className="flex-1 w-full bg-slate-100/80 rounded-2xl border border-gray-200/60 flex items-center justify-center p-3 sm:p-6 relative overflow-hidden min-h-[300px] sm:min-h-[430px]">
+                <div className="flex-1 w-full bg-slate-100/80 rounded-xl sm:rounded-2xl border border-gray-200/60 flex items-center justify-center p-2 sm:p-3 relative overflow-hidden min-h-[190px] sm:min-h-[340px]">
                   {activeTab === 'crop' ? (
                     /* CROP STAGE */
                     <div className="relative inline-block overflow-hidden rounded-lg shadow-xl select-none" style={{ lineHeight: 0 }}>
@@ -1201,10 +1452,43 @@ export default function PassportPhotoMaker() {
                         src={uploadedImage.preview}
                         alt="Crop workspace"
                         onLoad={onSourceImageLoad}
-                        className="max-w-full max-h-[42vh] sm:max-h-[56vh] w-auto h-auto block object-contain"
+                        className={`max-w-full max-h-[28vh] sm:max-h-[46vh] w-auto h-auto block object-contain transition-all ${
+                          noFaceBlocked && !isSignatureMode ? 'blur-sm brightness-50' : ''
+                        }`}
                         draggable={false}
                       />
-                      {imageLoaded && originalImageDimensions.width > 0 && (
+                      {noFaceBlocked && !isSignatureMode && (
+                        <div className="absolute inset-0 z-40 flex items-center justify-center p-4" style={{ lineHeight: 'normal' }}>
+                          <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-red-200 shadow-2xl p-4 sm:p-5 max-w-xs text-center space-y-3">
+                            <div className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                              <ScanFace className="w-5 h-5" />
+                            </div>
+                            <div className="space-y-1">
+                              <h3 className="text-sm font-black text-gray-900">No Human Face Detected</h3>
+                              <p className="text-[11px] text-gray-500 font-medium leading-relaxed">
+                                Passport &amp; ID photos require a clear front-facing human portrait.
+                              </p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <button
+                                type="button"
+                                onClick={handleStartOver}
+                                className="w-full py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+                              >
+                                Upload a Portrait Photo
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNoFaceBlocked(false)}
+                                className="w-full py-1.5 text-[11px] font-bold text-gray-500 hover:text-gray-800 cursor-pointer"
+                              >
+                                Continue manually anyway
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {imageLoaded && originalImageDimensions.width > 0 && !(noFaceBlocked && !isSignatureMode) && (
                         <div
                           style={getCropOverlayStyle()}
                           onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); startCropInteraction(e.clientX, e.clientY, e.target); }}
@@ -1241,14 +1525,14 @@ export default function PassportPhotoMaker() {
 
                           {/* Corner & Edge Handles */}
                           {[
-                            { dir: 'nw', s: { top: -8, left: -8 } },
-                            { dir: 'ne', s: { top: -8, right: -8 } },
-                            { dir: 'sw', s: { bottom: -8, left: -8 } },
-                            { dir: 'se', s: { bottom: -8, right: -8 } },
-                            { dir: 'n', s: { top: -7, left: '50%', transform: 'translateX(-50%)' } },
-                            { dir: 's', s: { bottom: -7, left: '50%', transform: 'translateX(-50%)' } },
-                            { dir: 'w', s: { left: -7, top: '50%', transform: 'translateY(-50%)' } },
-                            { dir: 'e', s: { right: -7, top: '50%', transform: 'translateY(-50%)' } },
+                            { dir: 'nw', s: { top: -5, left: -5 } },
+                            { dir: 'ne', s: { top: -5, right: -5 } },
+                            { dir: 'sw', s: { bottom: -5, left: -5 } },
+                            { dir: 'se', s: { bottom: -5, right: -5 } },
+                            { dir: 'n', s: { top: -5, left: '50%', transform: 'translateX(-50%)' } },
+                            { dir: 's', s: { bottom: -5, left: '50%', transform: 'translateX(-50%)' } },
+                            { dir: 'w', s: { left: -5, top: '50%', transform: 'translateY(-50%)' } },
+                            { dir: 'e', s: { right: -5, top: '50%', transform: 'translateY(-50%)' } },
                           ].map(({ dir, s }) => (
                             <div
                               key={dir}
@@ -1256,8 +1540,8 @@ export default function PassportPhotoMaker() {
                               className="resize-handle"
                               style={{
                                 position: 'absolute',
-                                width: 16,
-                                height: 16,
+                                width: 14,
+                                height: 14,
                                 backgroundColor: '#ffffff',
                                 border: '2.5px solid #2563EB',
                                 borderRadius: '9999px',
@@ -1280,7 +1564,7 @@ export default function PassportPhotoMaker() {
                       />
                       <canvas
                         ref={eraserCanvasRef}
-                        className="relative z-10 max-h-[45vh] sm:max-h-[55vh] max-w-full w-auto h-auto cursor-crosshair touch-none block"
+                        className="relative z-10 max-h-[28vh] sm:max-h-[46vh] max-w-full w-auto h-auto cursor-crosshair touch-none block"
                         onMouseDown={handleEraserStart}
                         onMouseMove={handleEraserMove}
                         onMouseUp={handleEraserEnd}
@@ -1307,7 +1591,7 @@ export default function PassportPhotoMaker() {
                         <img
                           src={activePreviewImage}
                           alt="Live passport photo preview"
-                          className="relative z-10 max-w-full max-h-[42vh] sm:max-h-[54vh] w-auto h-auto object-contain block select-none"
+                          className="relative z-10 max-w-full max-h-[28vh] sm:max-h-[46vh] w-auto h-auto object-contain block select-none"
                           style={liveFilterStyle}
                           draggable={false}
                         />
@@ -1353,16 +1637,41 @@ export default function PassportPhotoMaker() {
                 <div className="w-full flex flex-wrap items-center justify-between gap-2 mt-3 px-1">
                   {activeTab === 'crop' ? (
                     <>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setShowBiometricGuide(!showBiometricGuide)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                            showBiometricGuide ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-gray-600 border-gray-200'
-                          }`}
-                        >
-                          {showBiometricGuide ? '✓ Face Guide On' : 'Face Guide'}
-                        </button>
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        {!isSignatureMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAutoFaceCenter(
+                                  imageRef.current,
+                                  originalImageDimensions.width,
+                                  originalImageDimensions.height,
+                                  cropAspectRatio,
+                                  false
+                                )
+                              }
+                              disabled={isDetectingFace || !imageLoaded}
+                              className="px-2.5 py-1 rounded-lg text-xs font-bold border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isDetectingFace ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ScanFace className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isDetectingFace ? 'Detecting...' : 'Auto-Center Face'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowBiometricGuide(!showBiometricGuide)}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                showBiometricGuide ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-gray-600 border-gray-200'
+                              }`}
+                            >
+                              {showBiometricGuide ? '✓ Face Guide' : 'Face Guide'}
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => setShowGrid(!showGrid)}
@@ -1375,11 +1684,12 @@ export default function PassportPhotoMaker() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleTabSwitch('bg')}
-                        className="px-4 py-1.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        disabled={isFaceBlocked}
+                        onClick={() => handleTabSwitch(isSignatureMode ? 'adjust' : 'bg')}
+                        className="px-4 py-1.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Apply & Next: Background</span>
+                        <span>{isSignatureMode ? 'Apply & Next: Ink Clean' : 'Apply & Next: Background'}</span>
                       </button>
                     </>
                   ) : (
@@ -1389,7 +1699,7 @@ export default function PassportPhotoMaker() {
                         <span>{activePreset.note}</span>
                       </div>
                       <div className="flex items-center gap-2 ml-auto">
-                        {!useCutout && (
+                        {!isSignatureMode && !useCutout && (
                           <button
                             type="button"
                             onClick={handleRemoveBackground}
@@ -1427,43 +1737,22 @@ export default function PassportPhotoMaker() {
               </div>
 
               {/* RIGHT: Clean Unified Control Panel */}
-              <div className="lg:col-span-5 xl:col-span-4 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg overflow-hidden flex flex-col">
-                {/* Mobile / Tablet Compact 4-Tab Bar */}
-                <div className="grid grid-cols-4 border-b border-gray-100 bg-slate-50/80 p-1.5 gap-1 lg:hidden">
-                  {studioTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => handleTabSwitch(tab.id)}
-                        className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                          active ? 'bg-white text-blue-600 shadow-xs' : 'text-gray-500'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span className="truncate max-w-full">{tab.label.split(' ')[0]}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="p-4 sm:p-5 space-y-5">
+              <div className="lg:col-span-5 xl:col-span-4 bg-white/95 backdrop-blur-xl rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-lg overflow-hidden flex flex-col">
+                <div className="p-3 sm:p-5 space-y-4">
                   {/* TAB 1: CROP & SIZE */}
                   {activeTab === 'crop' && (
-                    <div className="space-y-4 animate-in fade-in duration-200">
+                    <div className="space-y-3.5 sm:space-y-4 animate-in fade-in duration-200">
                       <div>
-                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-2">
+                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-1.5 sm:mb-2">
                           Quick Country Presets
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="flex lg:grid lg:grid-cols-2 gap-1.5 sm:gap-2 overflow-x-auto pb-1 lg:pb-0">
                           {COUNTRY_PRESETS.slice(0, 6).map((p) => (
                             <button
                               key={p.id}
                               type="button"
                               onClick={() => applyPreset(p)}
-                              className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition-all cursor-pointer ${
+                              className={`shrink-0 lg:shrink flex items-center gap-2 px-2.5 py-1.5 sm:p-2 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                                 selectedPresetId === p.id
                                   ? 'border-blue-600 bg-blue-50 text-blue-900 font-bold'
                                   : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold'
@@ -1471,8 +1760,8 @@ export default function PassportPhotoMaker() {
                             >
                               <span className="text-base">{p.flag}</span>
                               <div className="min-w-0">
-                                <div className="truncate">{p.name}</div>
-                                <div className="text-[10px] text-gray-400 font-mono">{p.size}</div>
+                                <div className="whitespace-nowrap lg:truncate">{p.name}</div>
+                                <div className="text-[10px] text-gray-400 font-mono whitespace-nowrap">{p.size}</div>
                               </div>
                             </button>
                           ))}
@@ -1544,7 +1833,7 @@ export default function PassportPhotoMaker() {
                       <div className="flex gap-2 pt-2">
                         <button
                           type="button"
-                          onClick={() => applyAspectRatioToBox(cropAspectRatio || 'Free')}
+                          onClick={() => applyAspectRatioToBox(cropAspectRatio || 'Free', originalImageDimensions, true)}
                           className="flex-1 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
@@ -1552,11 +1841,12 @@ export default function PassportPhotoMaker() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleTabSwitch('bg')}
-                          className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20 cursor-pointer"
+                          disabled={isFaceBlocked}
+                          onClick={() => handleTabSwitch(isSignatureMode ? 'adjust' : 'bg')}
+                          className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>Apply Crop</span>
+                          <span>{isSignatureMode ? 'Next: Ink Clean' : 'Apply Crop'}</span>
                         </button>
                       </div>
                     </div>
@@ -1726,10 +2016,26 @@ export default function PassportPhotoMaker() {
                   {/* TAB 3: ADJUST & NAME/DATE */}
                   {activeTab === 'adjust' && (
                     <div className="space-y-4 animate-in fade-in duration-200">
-                      {/* 1-Click Auto Lighting */}
+                      {/* 1-Click Auto Lighting / Clean Signature Ink */}
                       <button
                         type="button"
-                        onClick={toggleAutoEnhance}
+                        onClick={() => {
+                          if (activePreset?.isSignature) {
+                            if (saturation === -100 && contrast >= 25) {
+                              setBrightness(0);
+                              setContrast(0);
+                              setSaturation(0);
+                              setAutoEnhanced(false);
+                            } else {
+                              setBrightness(14);
+                              setContrast(34);
+                              setSaturation(-100);
+                              setAutoEnhanced(true);
+                            }
+                          } else {
+                            toggleAutoEnhance();
+                          }
+                        }}
                         className={`w-full py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                           autoEnhanced
                             ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -1737,7 +2043,15 @@ export default function PassportPhotoMaker() {
                         }`}
                       >
                         <Sparkles className="w-4 h-4 text-blue-600" />
-                        <span>{autoEnhanced ? '✓ Studio Light Applied (Reset)' : '1-Click Auto Studio Light'}</span>
+                        <span>
+                          {activePreset?.isSignature
+                            ? saturation === -100 && contrast >= 25
+                              ? '✓ Crisp Signature Ink Applied (Reset)'
+                              : '1-Click Crisp Signature Ink (B&W)'
+                            : autoEnhanced
+                              ? '✓ Studio Light Applied (Reset)'
+                              : '1-Click Auto Studio Light'}
+                        </span>
                       </button>
 
                       {/* Sliders */}
@@ -1758,13 +2072,15 @@ export default function PassportPhotoMaker() {
                           <input type="range" min={-50} max={50} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-blue-600" />
                         </div>
 
-                        <div>
-                          <div className="flex justify-between text-xs font-bold text-gray-700 mb-1">
-                            <span className="flex items-center gap-1.5"><Droplet className="w-3.5 h-3.5 text-pink-500" /> Saturation</span>
-                            <span className="font-mono">{saturation > 0 ? `+${saturation}` : saturation}</span>
+                        {!isSignatureMode && (
+                          <div>
+                            <div className="flex justify-between text-xs font-bold text-gray-700 mb-1">
+                              <span className="flex items-center gap-1.5"><Droplet className="w-3.5 h-3.5 text-pink-500" /> Saturation</span>
+                              <span className="font-mono">{saturation > 0 ? `+${saturation}` : saturation}</span>
+                            </div>
+                            <input type="range" min={-50} max={50} value={saturation} onChange={(e) => setSaturation(Number(e.target.value))} className="w-full accent-blue-600" />
                           </div>
-                          <input type="range" min={-50} max={50} value={saturation} onChange={(e) => setSaturation(Number(e.target.value))} className="w-full accent-blue-600" />
-                        </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-3 pt-1">
                           <div>
@@ -1784,7 +2100,8 @@ export default function PassportPhotoMaker() {
                         </div>
                       </div>
 
-                      {/* Exam Name & Date Banner (DOP) */}
+                      {/* Exam Name & Date Banner (Only for portrait photos, hidden in signature mode) */}
+                      {!isSignatureMode && (
                       <div className="bg-white p-3.5 rounded-2xl border border-gray-200 space-y-3">
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-extrabold text-gray-800 flex items-center gap-1.5">
@@ -1847,12 +2164,13 @@ export default function PassportPhotoMaker() {
                           </div>
                         )}
                       </div>
+                      )}
 
                       {/* Navigation */}
                       <div className="flex gap-2 pt-2 border-t border-gray-100">
                         <button
                           type="button"
-                          onClick={() => handleTabSwitch('bg')}
+                          onClick={() => handleTabSwitch(isSignatureMode ? 'crop' : 'bg')}
                           className="px-4 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
@@ -1863,7 +2181,7 @@ export default function PassportPhotoMaker() {
                           onClick={() => handleTabSwitch('export')}
                           className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20 cursor-pointer"
                         >
-                          <span>Next: Export & Print</span>
+                          <span>{isSignatureMode ? 'Next: Export <20 KB' : 'Next: Export & Print'}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -1872,19 +2190,87 @@ export default function PassportPhotoMaker() {
 
                   {/* TAB 4: EXPORT & PRINT */}
                   {activeTab === 'export' && (
-                    <div className="space-y-4 animate-in fade-in duration-200">
+                    <div className="space-y-3.5 animate-in fade-in duration-200">
+                      {/* Passport Readiness Biometric Checklist */}
+                      {!isSignatureMode && (() => {
+                        const widthInInches =
+                          passportUnit === 'in'
+                            ? passportWidth
+                            : passportUnit === 'px'
+                            ? passportWidth / 300
+                            : passportWidth / 25.4;
+                        const estimatedDpi = widthInInches > 0 ? Math.round(cropSize.width / widthInInches) : 300;
+                        const sharpOk = estimatedDpi >= 180;
+                        const cleanBg = useCutout || ['#FFFFFF', '#FAFAFA', '#F3F4F6'].includes(bgColor);
+                        const tiltOk = !faceMetrics || Math.abs(faceMetrics.headTiltDeg) <= 6;
+
+                        return (
+                          <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                              <span className="flex items-center gap-1">
+                                <Shield className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Biometric Check</span>
+                              </span>
+                              <span className="text-[10px] font-bold text-slate-500">
+                                {passportWidth}×{passportHeight} {passportUnit}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+                              <div className={`px-2 py-1 rounded-lg border ${sharpOk ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                                {sharpOk ? `✓ ${estimatedDpi} DPI` : `⚠ Low Res (${estimatedDpi})`}
+                              </div>
+                              <div className={`px-2 py-1 rounded-lg border ${tiltOk ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                                {faceMetrics
+                                  ? tiltOk
+                                    ? '✓ Eyes Level'
+                                    : `⚠ Tilt ${faceMetrics.headTiltDeg}°`
+                                  : '✓ Framed'}
+                              </div>
+                              <div className={`px-2 py-1 rounded-lg border ${cleanBg ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+                                {cleanBg ? '✓ Clean BG' : 'Studio BG'}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Print Sheet Card (Hidden in Signature Mode) */}
+                      {!isSignatureMode && (
+                        <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br from-indigo-900 to-blue-900 text-white space-y-2.5 relative overflow-hidden">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs sm:text-sm font-extrabold flex items-center gap-1.5">
+                              <Printer className="w-4 h-4 text-indigo-300 shrink-0" />
+                              <span>4×6&quot; &amp; A4 Print Sheet</span>
+                            </span>
+                            <span className="text-[10px] font-black bg-white/15 px-2 py-0.5 rounded-full shrink-0">Save 95%</span>
+                          </div>
+                          <p className="text-[11px] text-indigo-200 leading-snug">
+                            Tile multiple copies with cut lines onto 4×6&quot; or A4 paper.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleOpenPrintSheet}
+                            disabled={isProcessing}
+                            className="w-full py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-950 font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            <span>Generate Print Sheet</span>
+                          </button>
+                        </div>
+                      )}
+
                       {/* File Size Target Selector */}
                       <div>
-                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-2">
-                          JPG File Size Target (For Online Portals)
+                        <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-1.5">
+                          JPG File Size Target (Online Portals)
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                           {KB_LIMIT_OPTIONS.map((opt) => (
                             <button
                               key={opt.id}
                               type="button"
                               onClick={() => setTargetMaxKb(opt.maxKb)}
-                              className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                              className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
                                 targetMaxKb === opt.maxKb
                                   ? 'border-blue-600 bg-blue-50/80 text-blue-900 ring-1 ring-blue-500/30'
                                   : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-700'
@@ -1898,12 +2284,12 @@ export default function PassportPhotoMaker() {
                       </div>
 
                       {/* Download Buttons */}
-                      <div className="space-y-2.5 pt-1">
+                      <div className="space-y-2">
                         <button
                           type="button"
                           onClick={() => handleDownload('jpg')}
                           disabled={isProcessing}
-                          className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                          className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                         >
                           <Download className="w-4 h-4" />
                           <span>Download JPG {targetMaxKb ? `(Under ${targetMaxKb} KB)` : '(High-Res)'}</span>
@@ -1914,7 +2300,7 @@ export default function PassportPhotoMaker() {
                             type="button"
                             onClick={() => handleDownload('png')}
                             disabled={isProcessing}
-                            className="py-2.5 px-3 rounded-xl border border-gray-200 hover:bg-gray-50 bg-white text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="py-2 px-3 rounded-xl border border-gray-200 hover:bg-gray-50 bg-white text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
                             <span>PNG Format</span>
@@ -1923,7 +2309,7 @@ export default function PassportPhotoMaker() {
                             type="button"
                             onClick={handleDownloadPdf}
                             disabled={isProcessing}
-                            className="py-2.5 px-3 rounded-xl border border-red-200 hover:bg-red-50 bg-white text-red-600 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="py-2 px-3 rounded-xl border border-red-200 hover:bg-red-50 bg-white text-red-600 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <FileImage className="w-3.5 h-3.5" />
                             <span>PDF Format</span>
@@ -1931,37 +2317,14 @@ export default function PassportPhotoMaker() {
                         </div>
                       </div>
 
-                      {/* Print Sheet Card */}
-                      <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-900 to-blue-900 text-white space-y-3 relative overflow-hidden">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-extrabold flex items-center gap-2">
-                            <Printer className="w-4 h-4 text-indigo-300" />
-                            4×6" & A4 Print Sheet
-                          </span>
-                          <span className="text-[10px] font-black bg-white/15 px-2 py-0.5 rounded-full">Save $15+</span>
-                        </div>
-                        <p className="text-xs text-indigo-200 leading-relaxed">
-                          Tile multiple copies with cut lines onto a 4×6" or A4 page for cheap pharmacy or home printing.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleOpenPrintSheet}
-                          disabled={isProcessing}
-                          className="w-full py-2.5 rounded-xl bg-white hover:bg-indigo-50 text-indigo-950 font-extrabold text-xs shadow-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Layers className="w-4 h-4" />
-                          <span>Generate Print Sheet</span>
-                        </button>
-                      </div>
-
-                      <div className="pt-1">
+                      <div className="pt-0.5">
                         <button
                           type="button"
                           onClick={() => handleTabSwitch('adjust')}
-                          className="w-full py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
-                          <span>Back to Light & Text</span>
+                          <span>{isSignatureMode ? 'Back to Ink Clean' : 'Back to Light & Text'}</span>
                         </button>
                       </div>
                     </div>
@@ -1969,29 +2332,40 @@ export default function PassportPhotoMaker() {
                 </div>
               </div>
             </div>
+
+            {!isFaceBlocked && (
+              <PostActionBar
+                currentPath="/passport-photo-maker"
+                getTransferImage={() => buildFinalAsset({ format: 'png', maxKb: null }).then((r) => r.dataUrl)}
+              />
+            )}
           </section>
         )}
 
         {/* Print Sheet Generator Modal */}
         {showPrintSheet && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-md flex items-center justify-center z-50 p-2 md:p-4 animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl shadow-2xl max-w-7xl w-[98vw] md:w-[95vw] h-[95vh] overflow-hidden flex flex-col border border-white/20">
-              <div className="p-0 md:p-4 overflow-hidden flex-1 bg-gray-50/30">
-                <Suspense
-                  fallback={
-                    <div className="p-12 text-center flex flex-col items-center">
-                      <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-3" />
-                      <span className="text-sm font-semibold text-gray-500">Loading Print Sheet Engine...</span>
-                    </div>
-                  }
-                >
-                  <PrintSheetGenerator
-                    passportPhoto={printPreviewImage || activePreviewImage}
-                    passportSize={{ width: passportWidth, height: passportHeight, unit: passportUnit }}
-                    onBack={() => setShowPrintSheet(false)}
-                  />
-                </Suspense>
-              </div>
+          <div
+            className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-start sm:items-center justify-center z-50 p-2 pt-3 sm:p-4 animate-in fade-in duration-150"
+            onClick={() => setShowPrintSheet(false)}
+          >
+            <div
+              className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-5xl w-full max-h-[92vh] overflow-hidden flex flex-col border border-gray-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Suspense
+                fallback={
+                  <div className="p-12 text-center flex flex-col items-center">
+                    <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-3" />
+                    <span className="text-sm font-semibold text-gray-500">Loading Print Sheet Engine...</span>
+                  </div>
+                }
+              >
+                <PrintSheetGenerator
+                  passportPhoto={printPreviewImage || activePreviewImage}
+                  passportSize={{ width: passportWidth, height: passportHeight, unit: passportUnit }}
+                  onBack={() => setShowPrintSheet(false)}
+                />
+              </Suspense>
             </div>
           </div>
         )}
@@ -2048,6 +2422,15 @@ export default function PassportPhotoMaker() {
         </section>
 
         <TipsModal isOpen={showTipsModal} onClose={() => setShowTipsModal(false)} />
+        {showSignaturePad && (
+          <Suspense fallback={null}>
+            <SignaturePadModal
+              isOpen={showSignaturePad}
+              onClose={() => setShowSignaturePad(false)}
+              onComplete={handleImageUpload}
+            />
+          </Suspense>
+        )}
       </div>
     </>
   );

@@ -4,7 +4,7 @@ import SEO from './SEO'
 
 const LegalPage = ({ title = "Privacy Policy", isTerms = false }) => {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-24 pb-12">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 relative overflow-hidden font-sans pt-6 sm:pt-10 pb-12">
       <SEO
         title={`${title} - Uploadio`}
         description={`Read Uploadio's ${title.toLowerCase()} regarding user privacy, browser-side processing, and service usage.`}

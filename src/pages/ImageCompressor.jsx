@@ -7,8 +7,16 @@ import {
 import toast from 'react-hot-toast'
 import SEO from './SEO'
 import { trackEvent } from '../utils/analytics'
+import { useToolIntegration } from '../utils/useToolIntegration'
+import PostActionBar from '../components/common/PostActionBar'
 import { generateBreadcrumbSchema, generateWebApplicationSchema } from '../seo/schemas'
 import ImageUploader from '../components/ImageUploader'
+import {
+  compressImageElement,
+  downloadBlobUrl,
+  formatFileBytes as formatBytes,
+  loadImageElement as loadImage,
+} from '../utils/imageProcessing'
 
 const TARGET_KB_PRESETS = [
   { id: '20', label: '< 20 KB', kb: 20 },
@@ -24,37 +32,24 @@ const FORMAT_OPTIONS = [
   { id: 'image/png', ext: 'png', label: 'PNG' },
 ]
 
-const formatBytes = (bytes) => {
-  if (!bytes || bytes <= 0) return '0 KB'
-  if (bytes < 1024) return `${bytes} B`
-  const kb = bytes / 1024
-  if (kb < 1024) return `${kb.toFixed(1)} KB`
-  return `${(kb / 1024).toFixed(2)} MB`
-}
-
-const canvasToBlobAsync = (canvas, mime, quality) =>
-  new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), mime, quality)
-  })
-
-const loadImage = (src) =>
-  new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Image decode error'))
-    img.src = src
-  })
-
-const ImageCompressor = () => {
-  const [originalImage, setOriginalImage] = useState(null) // { preview, img, origW, origH, origBytes }
+const ImageCompressor = ({
+  defaultTargetKb = null,
+  pageHeading = 'Smart Image Compressor',
+  seoTitle = 'Smart Image Compressor — Shrink JPG, WEBP & PNG Online',
+  seoDescription = 'Compress images instantly in your browser. Adjust quality live or target exact KB limits (<20 KB, <50 KB, <100 KB) with zero server uploads.',
+  seoUrl = '/image-compressor',
+} = {}) => {
+  const [originalImage, setOriginalImage] = useState(null) // single mode
   const [compressedUrl, setCompressedUrl] = useState(null)
   const [compressedBytes, setCompressedBytes] = useState(0)
   const [outputDims, setOutputDims] = useState({ w: 0, h: 0 })
 
-  const [mode, setMode] = useState('quality') // 'quality' | 'targetKb'
+  // Multi-image batch state: [{ id, name, preview, img, origBytes, compressedUrl, compressedBytes, ext }]
+  const [batchItems, setBatchItems] = useState([])
+
+  const [mode, setMode] = useState(defaultTargetKb ? 'targetKb' : 'quality') // 'quality' | 'targetKb'
   const [quality, setQuality] = useState(75)
-  const [targetKb, setTargetKb] = useState(100)
+  const [targetKb, setTargetKb] = useState(defaultTargetKb || 100)
   const [outputFormat, setOutputFormat] = useState('image/jpeg')
 
   const [activeView, setActiveView] = useState('compressed') // 'compressed' | 'split' | 'original'
@@ -62,8 +57,16 @@ const ImageCompressor = () => {
   const [isCompressing, setIsCompressing] = useState(false)
 
   const compressedUrlRef = useRef(null)
+  const batchRef = useRef([])
   const splitContainerRef = useRef(null)
   const isDraggingSplitRef = useRef(false)
+
+  useEffect(() => {
+    if (defaultTargetKb) {
+      setMode('targetKb')
+      setTargetKb(defaultTargetKb)
+    }
+  }, [defaultTargetKb])
 
   const revokeCompressed = useCallback(() => {
     if (compressedUrlRef.current) {
@@ -72,85 +75,38 @@ const ImageCompressor = () => {
     }
   }, [])
 
+  const revokeBatch = useCallback((items) => {
+    items.forEach((it) => {
+      if (it.preview?.startsWith('blob:')) URL.revokeObjectURL(it.preview)
+      if (it.compressedUrl?.startsWith('blob:')) URL.revokeObjectURL(it.compressedUrl)
+    })
+  }, [])
+
+  useEffect(() => {
+    batchRef.current = batchItems
+  }, [batchItems])
+
   useEffect(() => {
     return () => {
       revokeCompressed()
+      revokeBatch(batchRef.current)
       if (originalImage?.preview?.startsWith('blob:')) {
         URL.revokeObjectURL(originalImage.preview)
       }
     }
-  }, [revokeCompressed, originalImage])
+  }, [revokeCompressed, revokeBatch, originalImage])
 
   const runCompression = useCallback(
     async (sourceImg, { compressMode, qual, maxKb, mime }) => {
       if (!sourceImg) return
       setIsCompressing(true)
       try {
-        const origW = sourceImg.naturalWidth || sourceImg.width
-        const origH = sourceImg.naturalHeight || sourceImg.height
-        const effectiveMime = compressMode === 'targetKb' && mime === 'image/png' ? 'image/jpeg' : mime
-
-        const drawToCanvas = (w, h) => {
-          const canvas = document.createElement('canvas')
-          canvas.width = w
-          canvas.height = h
-          const ctx = canvas.getContext('2d')
-          ctx.imageSmoothingEnabled = true
-          ctx.imageSmoothingQuality = 'high'
-          if (effectiveMime === 'image/jpeg') {
-            ctx.fillStyle = '#FFFFFF'
-            ctx.fillRect(0, 0, w, h)
-          }
-          ctx.drawImage(sourceImg, 0, 0, w, h)
-          return canvas
-        }
-
-        let finalBlob = null
-        let finalW = origW
-        let finalH = origH
-
-        if (compressMode === 'quality') {
-          const canvas = drawToCanvas(origW, origH)
-          finalBlob = await canvasToBlobAsync(canvas, effectiveMime, effectiveMime === 'image/png' ? undefined : qual / 100)
-        } else {
-          const maxBytes = maxKb * 1024
-          let scale = 1
-          let canvas = drawToCanvas(origW, origH)
-
-          // Binary search quality first; if still above maxBytes, scale down cleanly
-          for (let pass = 0; pass < 4; pass++) {
-            finalW = Math.max(120, Math.round(origW * scale))
-            finalH = Math.max(120, Math.round(origH * scale))
-            canvas = drawToCanvas(finalW, finalH)
-
-            let low = 0.15
-            let high = 0.94
-            let bestBlob = await canvasToBlobAsync(canvas, effectiveMime, low)
-
-            for (let i = 0; i < 6; i++) {
-              const mid = (low + high) / 2
-              const candidate = await canvasToBlobAsync(canvas, effectiveMime, mid)
-              if (candidate && candidate.size <= maxBytes) {
-                bestBlob = candidate
-                low = mid
-              } else {
-                high = mid
-              }
-            }
-
-            finalBlob = bestBlob
-            if (bestBlob && bestBlob.size <= maxBytes) break
-            scale *= 0.65
-          }
-        }
-
-        if (!finalBlob) throw new Error('Compression failed')
+        const res = await compressImageElement(sourceImg, { compressMode, qual, maxKb, mime })
         revokeCompressed()
-        const url = URL.createObjectURL(finalBlob)
-        compressedUrlRef.current = url
-        setCompressedUrl(url)
-        setCompressedBytes(finalBlob.size)
-        setOutputDims({ w: finalW, h: finalH })
+        compressedUrlRef.current = res.url
+        setCompressedUrl(res.url)
+        setCompressedBytes(res.bytes)
+        setOutputDims({ w: res.width, h: res.height })
       } catch {
         toast.error('Failed to compress image.')
       } finally {
@@ -160,10 +116,73 @@ const ImageCompressor = () => {
     [revokeCompressed]
   )
 
+  const compressBatchList = useCallback(async (items, settings) => {
+    if (!items.length) return
+    setIsCompressing(true)
+    try {
+      const updated = await Promise.all(
+        items.map(async (item) => {
+          const res = await compressImageElement(item.img, settings)
+          if (item.compressedUrl?.startsWith('blob:')) URL.revokeObjectURL(item.compressedUrl)
+          const ext = FORMAT_OPTIONS.find((f) => f.id === res.effectiveMime)?.ext || 'jpg'
+          return { ...item, compressedUrl: res.url, compressedBytes: res.bytes, ext }
+        })
+      )
+      setBatchItems(updated)
+    } catch {
+      toast.error('Failed while compressing batch.')
+    } finally {
+      setIsCompressing(false)
+    }
+  }, [])
+
   const handleImageUpload = useCallback(
-    async (image) => {
-      if (!image?.preview) return
+    async (payload) => {
+      const list = Array.isArray(payload) ? payload : [payload]
+      const valid = list.filter((it) => it?.preview).slice(0, 20)
+      if (!valid.length) return
+
+      // Multi-file batch mode
+      if (valid.length > 1) {
+        try {
+          revokeBatch(batchRef.current)
+          setOriginalImage(null)
+          revokeCompressed()
+
+          const loaded = await Promise.all(
+            valid.map(async (it, idx) => {
+              const img = await loadImage(it.preview)
+              return {
+                id: `${Date.now()}-${idx}`,
+                name: it.file?.name || `photo-${idx + 1}.jpg`,
+                preview: it.preview,
+                img,
+                origBytes: it.file?.size || 0,
+                compressedUrl: null,
+                compressedBytes: 0,
+                ext: 'jpg',
+              }
+            })
+          )
+          await compressBatchList(loaded, {
+            compressMode: mode,
+            qual: quality,
+            maxKb: targetKb,
+            mime: outputFormat,
+          })
+          toast.success(`Compressed ${loaded.length} photos!`, { icon: '⚡' })
+        } catch {
+          toast.error('Could not load one or more files.')
+        }
+        return
+      }
+
+      // Single-file interactive studio mode
+      const image = valid[0]
       try {
+        revokeBatch(batchRef.current)
+        setBatchItems([])
+
         const img = await loadImage(image.preview)
         if (originalImage?.preview?.startsWith('blob:')) {
           URL.revokeObjectURL(originalImage.preview)
@@ -172,8 +191,7 @@ const ImageCompressor = () => {
         let origBytes = image.file?.size || 0
         if (!origBytes) {
           const resp = await fetch(image.preview)
-          const b = await resp.blob()
-          origBytes = b.size
+          origBytes = (await resp.blob()).size
         }
 
         const origW = img.naturalWidth || img.width
@@ -193,29 +211,40 @@ const ImageCompressor = () => {
         toast.error('Could not load image file.')
       }
     },
-    [originalImage, mode, quality, targetKb, runCompression]
+    [originalImage, mode, quality, targetKb, outputFormat, runCompression, compressBatchList, revokeBatch, revokeCompressed]
   )
 
+  useToolIntegration(Boolean(originalImage) || batchItems.length > 0, handleImageUpload)
+
   const handleUseSample = useCallback(
-    (sampleUrl) => {
-      handleImageUpload({ preview: sampleUrl })
-    },
+    (sampleUrl) => handleImageUpload({ preview: sampleUrl }),
     [handleImageUpload]
   )
 
-  // Auto re-compress when settings change
+  // Live auto re-compress for single image OR batch queue when settings change
   useEffect(() => {
-    if (!originalImage?.img) return
-    const timer = setTimeout(() => {
-      runCompression(originalImage.img, {
-        compressMode: mode,
-        qual: quality,
-        maxKb: targetKb,
-        mime: outputFormat,
-      })
-    }, 80)
-    return () => clearTimeout(timer)
+    if (originalImage?.img) {
+      const timer = setTimeout(() => {
+        runCompression(originalImage.img, {
+          compressMode: mode,
+          qual: quality,
+          maxKb: targetKb,
+          mime: outputFormat,
+        })
+      }, 80)
+      return () => clearTimeout(timer)
+    }
   }, [originalImage, mode, quality, targetKb, outputFormat, runCompression])
+
+  const applyBatchSettings = () => {
+    if (!batchItems.length) return
+    compressBatchList(batchItems, {
+      compressMode: mode,
+      qual: quality,
+      maxKb: targetKb,
+      mime: outputFormat,
+    })
+  }
 
   // Split slider drag handling
   const updateSplit = useCallback((clientX) => {
@@ -248,6 +277,8 @@ const ImageCompressor = () => {
 
   const handleStartOver = () => {
     revokeCompressed()
+    revokeBatch(batchRef.current)
+    setBatchItems([])
     if (originalImage?.preview?.startsWith('blob:')) {
       URL.revokeObjectURL(originalImage.preview)
     }
@@ -262,14 +293,21 @@ const ImageCompressor = () => {
 
   const handleDownload = () => {
     if (!compressedUrl) return
-    const link = document.createElement('a')
-    link.download = `uploadio-compressed-${Date.now()}.${activeExt}`
-    link.href = compressedUrl
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    downloadBlobUrl(compressedUrl, `uploadio-compressed-${Date.now()}.${activeExt}`)
     trackEvent('photo_downloaded', { tool: 'image_compressor', format: activeExt })
     toast.success(`Downloaded ${activeExt.toUpperCase()} (${formatBytes(compressedBytes)})`, { icon: '🎉' })
+  }
+
+  const handleDownloadAllBatch = () => {
+    batchItems.forEach((item, idx) => {
+      if (!item.compressedUrl) return
+      setTimeout(() => {
+        const base = item.name.replace(/\.[^/.]+$/, '')
+        downloadBlobUrl(item.compressedUrl, `${base}-compressed.${item.ext}`)
+      }, idx * 180)
+    })
+    trackEvent('photo_downloaded', { tool: 'image_compressor_batch', format: activeExt })
+    toast.success(`Downloading ${batchItems.length} compressed files!`, { icon: '📦' })
   }
 
   const savingsPct =
@@ -277,53 +315,48 @@ const ImageCompressor = () => {
       ? Math.round((1 - compressedBytes / originalImage.origBytes) * 100)
       : 0
 
+  const batchTotalOrig = batchItems.reduce((s, it) => s + (it.origBytes || 0), 0)
+  const batchTotalNew = batchItems.reduce((s, it) => s + (it.compressedBytes || 0), 0)
+  const batchSavingsPct =
+    batchTotalOrig && batchTotalNew ? Math.round((1 - batchTotalNew / batchTotalOrig) * 100) : 0
+
   const structuredData = [
-    generateWebApplicationSchema(
-      'Uploadio Smart Image Compressor',
-      '/image-compressor',
-      'Compress images instantly in your browser. Adjust quality live or target exact KB limits (<20 KB, <50 KB, <100 KB) with zero server uploads.'
-    ),
+    generateWebApplicationSchema(pageHeading, seoUrl, seoDescription),
     generateBreadcrumbSchema([
       { name: 'Home', url: '/' },
-      { name: 'Image Compressor', url: '/image-compressor' },
+      { name: pageHeading, url: seoUrl },
     ]),
   ]
 
   return (
     <>
-      <SEO
-        title="Smart Image Compressor — Shrink JPG, WEBP & PNG Online"
-        description="Compress images instantly in your browser. Adjust quality live or target exact KB limits (<20 KB, <50 KB, <100 KB) with zero server uploads."
-        url="/image-compressor"
-        structuredData={structuredData}
-      />
+      <SEO title={seoTitle} description={seoDescription} url={seoUrl} structuredData={structuredData} />
 
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50/25 to-teal-50/25 font-sans text-gray-800">
-        {!originalImage ? (
+        {!originalImage && batchItems.length === 0 ? (
           /* ================= PHASE 1: ABOVE-THE-FOLD UPLOAD ================= */
           <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-10 space-y-5 animate-in fade-in duration-300">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-xl px-4 py-3 rounded-2xl border border-white shadow-sm">
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-                  Smart Image Compressor
+                  {pageHeading}
                 </h1>
                 <span className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200/80 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                   <Lock className="w-3 h-3 text-emerald-600" />
-                  <span>100% In-Browser • Free</span>
+                  <span>100% In-Browser • Single &amp; Batch</span>
                 </span>
               </div>
               <span className="text-xs font-semibold text-gray-500 hidden sm:inline">
-                Quality slider & exact Target KB compression
+                Quality slider &amp; exact Target KB compression (up to 20 photos)
               </span>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               <div className="lg:col-span-7 bg-white/90 backdrop-blur-xl rounded-3xl p-4 sm:p-5 border border-white shadow-xl shadow-emerald-500/5 flex flex-col justify-center">
-                <ImageUploader onImageUpload={handleImageUpload} theme="emerald" compact={true} />
+                <ImageUploader onImageUpload={handleImageUpload} multiple={true} theme="emerald" compact={true} />
               </div>
 
               <div className="lg:col-span-5 flex flex-col gap-3.5 justify-between">
-                {/* Try Demo */}
                 <div className="bg-white/90 rounded-3xl p-5 border border-white shadow-lg space-y-3">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
@@ -332,7 +365,7 @@ const ImageCompressor = () => {
                     <h2 className="text-sm font-extrabold text-gray-900">Try Instant Demo</h2>
                   </div>
                   <p className="text-xs text-gray-500 font-medium">
-                    Test live KB reduction, quality comparison, and exact under-50 KB export on a sample photo:
+                    Upload 1 photo for split compare or drop multiple photos to batch-compress all at once:
                   </p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
@@ -360,7 +393,6 @@ const ImageCompressor = () => {
                   </div>
                 </div>
 
-                {/* Highlights */}
                 <div className="bg-white/90 rounded-3xl p-4 sm:p-5 border border-white shadow-sm space-y-3">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -376,16 +408,159 @@ const ImageCompressor = () => {
                       <Shield className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-extrabold text-gray-900">100% Local Processing</h3>
-                      <p className="text-[11px] text-gray-500">Zero uploads — instant side-by-side split preview.</p>
+                      <h3 className="text-xs font-extrabold text-gray-900">Batch Mode Built-In</h3>
+                      <p className="text-[11px] text-gray-500">Select up to 20 images simultaneously — zero server uploads.</p>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
           </section>
+        ) : batchItems.length > 0 ? (
+          /* ================= PHASE 2B: BATCH COMPRESSION STUDIO ================= */
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+            <div className="bg-white/95 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="text-sm font-black text-gray-900">
+                  Batch Queue ({batchItems.length} photos)
+                </span>
+                <span className="text-xs font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                  {formatBytes(batchTotalOrig)} → {formatBytes(batchTotalNew)} ({batchSavingsPct > 0 ? `-${batchSavingsPct}%` : 'Done'})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={handleStartOver}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>New Batch</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadAllBatch}
+                  disabled={isCompressing}
+                  className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-extrabold shadow-md inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download All</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Batch Global Controls */}
+            <div className="bg-white/95 rounded-2xl border border-gray-200/80 shadow-sm p-4 flex flex-wrap items-center gap-4">
+              <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setMode('quality')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    mode === 'quality' ? 'bg-white text-emerald-700 shadow-xs' : 'text-gray-600'
+                  }`}
+                >
+                  Quality %
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('targetKb')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    mode === 'targetKb' ? 'bg-white text-emerald-700 shadow-xs' : 'text-gray-600'
+                  }`}
+                >
+                  Target KB
+                </button>
+              </div>
+
+              {mode === 'quality' ? (
+                <div className="flex items-center gap-2 min-w-[180px]">
+                  <span className="text-xs font-bold text-gray-600">{quality}%</span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={98}
+                    value={quality}
+                    onChange={(e) => setQuality(Number(e.target.value))}
+                    className="w-36 accent-emerald-600"
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {TARGET_KB_PRESETS.slice(0, 4).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setTargetKb(p.kb)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                        targetKb === p.kb
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white border-gray-200 text-gray-700'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={applyBatchSettings}
+                disabled={isCompressing}
+                className="ml-auto px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isCompressing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Re-Compress Batch</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {batchItems.map((item) => {
+                const pct =
+                  item.origBytes && item.compressedBytes
+                    ? Math.round((1 - item.compressedBytes / item.origBytes) * 100)
+                    : 0
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white/95 rounded-2xl border border-gray-200/80 p-3 shadow-xs flex items-center gap-3"
+                  >
+                    <img
+                      src={item.compressedUrl || item.preview}
+                      alt={item.name}
+                      className="w-14 h-14 rounded-xl object-cover bg-slate-100 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-gray-900 truncate">{item.name}</div>
+                      <div className="text-[11px] font-mono text-gray-500 mt-0.5">
+                        {formatBytes(item.origBytes)} →{' '}
+                        <strong className="text-emerald-700">{formatBytes(item.compressedBytes)}</strong>
+                      </div>
+                      {pct > 0 && (
+                        <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                          -{pct}% saved
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = item.name.replace(/\.[^/.]+$/, '')
+                        downloadBlobUrl(item.compressedUrl, `${base}-compressed.${item.ext}`)
+                        trackEvent('photo_downloaded', { tool: 'image_compressor_batch', format: item.ext })
+                      }}
+                      className="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 cursor-pointer shrink-0"
+                      title="Download"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
         ) : (
-          /* ================= PHASE 2: LIVE COMPRESSOR WORKSPACE ================= */
+          /* ================= PHASE 2A: SINGLE LIVE COMPRESSOR STUDIO ================= */
           <section className="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
             {/* Top Bar */}
             <div className="bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/80 shadow-sm px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -531,7 +706,6 @@ const ImageCompressor = () => {
 
               {/* Right Controls Sidebar */}
               <div className="lg:col-span-5 xl:col-span-4 bg-white/95 backdrop-blur-xl rounded-3xl border border-gray-200/80 shadow-lg p-4 sm:p-5 space-y-4">
-                {/* Mode Toggle */}
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block mb-2">
                     Compression Mode
@@ -617,12 +791,11 @@ const ImageCompressor = () => {
                       ))}
                     </div>
                     <p className="text-[11px] text-gray-500">
-                      Automatically optimizes quality & dimensions to fit under <strong>{targetKb} KB</strong>.
+                      Automatically optimizes quality &amp; dimensions to fit under <strong>{targetKb} KB</strong>.
                     </p>
                   </div>
                 )}
 
-                {/* Output Format */}
                 <div className="space-y-2">
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 block">
                     Output Format
@@ -655,7 +828,6 @@ const ImageCompressor = () => {
                   )}
                 </div>
 
-                {/* Live File Stats & Download CTA */}
                 <div className="pt-3 border-t border-gray-100 space-y-3">
                   <div className="grid grid-cols-2 gap-2 text-center">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-gray-100">
@@ -684,6 +856,8 @@ const ImageCompressor = () => {
                 </div>
               </div>
             </div>
+
+            <PostActionBar currentPath="/image-compressor" getTransferImage={() => compressedUrl} />
           </section>
         )}
 
@@ -703,13 +877,13 @@ const ImageCompressor = () => {
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
                   <span className="text-[11px] font-black text-emerald-600 font-mono">02 • TARGET KB OR %</span>
-                  <h3 className="text-xs font-bold text-slate-900 mt-1">Live Optimization</h3>
-                  <p className="text-[11px] text-slate-500 mt-1">Slide quality or lock a max KB target (&lt;50 KB, &lt;100 KB) automatically.</p>
+                  <h3 className="text-xs font-bold text-slate-900 mt-1">Single &amp; Batch Mode</h3>
+                  <p className="text-[11px] text-slate-500 mt-1">Compress 1 photo with split-compare or drop up to 20 photos at once.</p>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
-                  <span className="text-[11px] font-black text-emerald-600 font-mono">03 • VERIFY & SAVE</span>
-                  <h3 className="text-xs font-bold text-slate-900 mt-1">Split Compare & Export</h3>
-                  <p className="text-[11px] text-slate-500 mt-1">Inspect sharpness side-by-side before downloading JPG or WEBP.</p>
+                  <span className="text-[11px] font-black text-emerald-600 font-mono">03 • VERIFY &amp; SAVE</span>
+                  <h3 className="text-xs font-bold text-slate-900 mt-1">Instant Download</h3>
+                  <p className="text-[11px] text-slate-500 mt-1">Verify exact file size before downloading JPG or WEBP.</p>
                 </div>
               </div>
             </div>
